@@ -50,6 +50,11 @@ class OpenGraphBuildOptions:
     # on large graphs. Default False: the graph (nodes/edges/pe-flags) is byte-identical because
     # edge/node emission and bindings_with_direct_dangerous_edges are computed independently.
     build_aggregation: bool = False
+    # Skip resource-metadata pre-condition checks (resource_metadata_require flags such as
+    # is_cf_build_capable / is_im_sa_capable) and target_requires_permissions filters.
+    # Useful during pentests or when enumeration was limited and the data needed to confirm
+    # the prereq was not collected.  May produce edges that are not exploitable in practice.
+    ignore_prereqs: bool = False
 
 
 def _build_hierarchy_data(
