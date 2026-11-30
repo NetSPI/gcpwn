@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
@@ -273,6 +274,66 @@ _BUCKET_LEVEL_STORAGE_READ_ROLES: frozenset[str] = frozenset({
 })
 
 
+# IM service agent pattern: service-{PROJECT_NUM}@gcp-sa-config.iam.gserviceaccount.com
+_IM_SERVICE_AGENT_RE = re.compile(
+    r"(?:serviceAccount:)?service-\d+@gcp-sa-config\.iam\.gserviceaccount\.com$",
+    re.IGNORECASE,
+)
+# Predefined roles that include iam.serviceAccounts.actAs.
+_IM_SA_ACTABLE_ROLES: frozenset[str] = frozenset({
+    "roles/iam.serviceAccountUser",
+    "roles/owner",
+    "roles/editor",
+})
+
+
+def _compute_im_service_agent_actas_emails(
+    raw_allow_bindings: Iterable[dict[str, Any]] | None,
+) -> frozenset[str]:
+    """Return SA email set where the IM service agent (gcp-sa-config) can act as.
+
+    Two grant paths:
+    - SA-level binding: member matching the gcp-sa-config pattern has an actAs role
+      on the specific service account (resource_type == "service-account").
+    - Project/folder/org-level broad role (owner/editor): expands to all SAs in
+      that project whose IAM policy rows were observed in the same scan.
+    """
+    im_sa_direct: set[str] = set()       # SA emails with direct SA-level grant
+    im_project_broad: set[str] = set()   # project_ids with broad project-level grant
+    sa_emails_by_project: dict[str, set[str]] = {}  # project_id -> known SA emails
+
+    for row in raw_allow_bindings or []:
+        resource_type = str(row.get("resource_type") or "").strip()
+        resource_name = str(row.get("resource_name") or "").strip()
+        project_id = str(row.get("project_id") or "").strip()
+        if not resource_name:
+            continue
+
+        # Build a project → SA email index so project-level grants can be expanded.
+        if resource_type == "service-account" and project_id:
+            sa_emails_by_project.setdefault(project_id, set()).add(resource_name)
+
+        policy = parse_json_value(row.get("policy") or row.get("policy_json"), default=None)
+        if not isinstance(policy, dict):
+            continue
+        for binding in (policy.get("bindings") or []):
+            role = str(binding.get("role") or "").strip()
+            if role not in _IM_SA_ACTABLE_ROLES:
+                continue
+            if not any(_IM_SERVICE_AGENT_RE.search(str(m or "")) for m in (binding.get("members") or [])):
+                continue
+            if resource_type == "service-account":
+                im_sa_direct.add(resource_name)
+            elif resource_type in ("project", "folder", "organization") and project_id:
+                im_project_broad.add(project_id)
+
+    # Expand project-level grants to all SA emails observed for those projects.
+    for pid in im_project_broad:
+        im_sa_direct.update(sa_emails_by_project.get(pid, ()))
+
+    return frozenset(im_sa_direct)
+
+
 def _compute_cf_build_capable_emails(
     raw_allow_bindings: Iterable[dict[str, Any]] | None,
     custom_role_perms: dict[str, set[str]],
@@ -421,6 +482,7 @@ def build_scope_and_resource_indexes(
     _cf_build_capable, _cf_v2_build_capable = _compute_cf_build_capable_emails(
         raw_allow_bindings_rows, _custom_role_perms
     )
+    _im_sa_capable = _compute_im_service_agent_actas_emails(raw_allow_bindings_rows)
 
     for scope_name, scope_type in scope_type_by_name.items():
         token = str(scope_name or "").strip()
@@ -464,6 +526,8 @@ def build_scope_and_resource_indexes(
             member_entry["is_cf_build_capable"] = True
         if resource_type == "service-account" and resource_name in _cf_v2_build_capable:
             member_entry["is_cf_v2_build_capable"] = True
+        if resource_type == "service-account" and resource_name in _im_sa_capable:
+            member_entry["is_im_sa_capable"] = True
         allow_resources.append(member_entry)
 
     # Index of resource_name -> list[SA email] so via=resource combo rules can find

@@ -1481,6 +1481,9 @@ def _resource_metadata_filter_passes(
         elif key == "is_cf_v2_build_capable":
             if bool(resource.get("is_cf_v2_build_capable")) != bool(required_value):
                 return False
+        elif key == "is_im_sa_capable":
+            if bool(resource.get("is_im_sa_capable")) != bool(required_value):
+                return False
         # Unknown metadata filter keys: skip silently (forward-compat).
     return True
 
@@ -1497,6 +1500,7 @@ def _target_candidates_for_entry(
     project_id_by_scope_name: dict[str, str],
     scope_ancestor_cache: dict[str, set[str]] | None = None,
     project_oslogin_by_project_id: dict[str, bool | None] | None = None,
+    ignore_prereqs: bool = False,
 ) -> list[dict[str, str]]:
     mode = str(selector.get("mode") or "").strip().lower()
     if mode != "resource_types":
@@ -1540,7 +1544,7 @@ def _target_candidates_for_entry(
             if not status_token or status_token not in selected_statuses:
                 continue
         metadata_require = selector.get("resource_metadata_require")
-        if isinstance(metadata_require, dict) and metadata_require:
+        if isinstance(metadata_require, dict) and metadata_require and not ignore_prereqs:
             if not _resource_metadata_filter_passes(
                 resource,
                 metadata_require,
@@ -2320,6 +2324,7 @@ def _emit_iam_binding_edges_from_entries(
     # output is unchanged: edge/node emission and bindings_with_direct_dangerous_edges do not
     # depend on role_subject_state / rule_match_records / combo_rule_match_records.
     build_aggregation = bool(getattr(getattr(context, "options", None), "build_aggregation", False))
+    ignore_prereqs = bool(getattr(getattr(context, "options", None), "ignore_prereqs", False))
 
     if not entries:
         return {
@@ -2765,6 +2770,7 @@ def _emit_iam_binding_edges_from_entries(
                     project_id_by_scope_name=scope_resource_indexes.project_id_by_scope_name,
                     scope_ancestor_cache=scope_ancestor_cache,
                     project_oslogin_by_project_id=scope_resource_indexes.project_oslogin_by_project_id,
+                    ignore_prereqs=ignore_prereqs,
                 ):
                     target_key = (
                         str(target.get("resource_name") or "").strip(),
@@ -3142,12 +3148,13 @@ def _emit_iam_binding_edges_from_entries(
                     # Apply target_requires_permissions on the combo/MULTI_SCOPE path too
                     # (the single-grant branch filters at its own grant_targets); without
                     # this, a rule's precondition leaks through mixed-scope capability nodes.
-                    _c_targets = _filter_targets_requiring_perms(
-                        _c_targets,
-                        required_perms=target_requires_permissions,
-                        project_id=contributor.project_id,
-                        sa_project_perms_index=sa_project_perms_index,
-                    )
+                    if not ignore_prereqs:
+                        _c_targets = _filter_targets_requiring_perms(
+                            _c_targets,
+                            required_perms=target_requires_permissions,
+                            project_id=contributor.project_id,
+                            sa_project_perms_index=sa_project_perms_index,
+                        )
                     combo_targets.update(_c_targets)
                 # Node ids of the SAs the principal can actually actAs (the act_as group's
                 # satisfied targets). For via=resource rules the terminal SA is the resource's
@@ -3499,12 +3506,13 @@ def _emit_iam_binding_edges_from_entries(
                         include_fanout=not scope_only,
                         selector_override=resolved_target_selector,
                     )
-                    grant_targets = _filter_targets_requiring_perms(
-                        grant_targets,
-                        required_perms=target_requires_permissions,
-                        project_id=contributor.project_id,
-                        sa_project_perms_index=sa_project_perms_index,
-                    )
+                    if not ignore_prereqs:
+                        grant_targets = _filter_targets_requiring_perms(
+                            grant_targets,
+                            required_perms=target_requires_permissions,
+                            project_id=contributor.project_id,
+                            sa_project_perms_index=sa_project_perms_index,
+                        )
                     if not grant_targets:
                         _rollback_graph_mutation_state(mutation_snapshot)
                         continue

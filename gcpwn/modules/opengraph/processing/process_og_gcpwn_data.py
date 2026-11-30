@@ -1139,6 +1139,22 @@ def _parse_args(user_args):
         ),
     )
     parser.add_argument(
+        "--ignore-prereqs",
+        dest="ignore_prereqs",
+        action="store_true",
+        default=False,
+        help=(
+            "Skip edge pre-condition checks that require the target SA to meet certain "
+            "resource-metadata flags or hold specific permissions. By default the graph "
+            "filters out edges where the target SA is known to lack a required supporting "
+            "permission or capability (e.g. Cloud Functions build-compatible SA check, "
+            "Infrastructure Manager SA capability flag, target SA minimum execution perms). "
+            "With this flag those checks are bypassed and the edge is emitted regardless — "
+            "useful during pentests or when enumeration was limited and the data needed to "
+            "confirm the prereq was not collected."
+        ),
+    )
+    parser.add_argument(
         "--exclude-service-agents",
         action="store_true",
         help=(
@@ -1524,6 +1540,7 @@ def run_module(user_args, session):
                 edge_categories=_edge_categories,
                 include_resource_iam=bool(getattr(args, "include_resource_iam", False)),
                 low_memory=bool(getattr(args, "low_memory", False)),
+                ignore_prereqs=bool(getattr(args, "ignore_prereqs", False)),
             ),
         )
 
