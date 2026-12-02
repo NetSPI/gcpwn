@@ -616,7 +616,7 @@
                 "Enumeration": [
                     {
                         "module_name": "enum_memorystore",
-                        "info_blurb": "Enumerate Memorystore for Redis instances and clusters (distinct redis and redis_cluster APIs).",
+                        "info_blurb": "Enumerate Memorystore resources: Redis instances (redis.googleapis.com), Redis Cluster instances (redis_cluster_v1), and Valkey instances (memorystore.googleapis.com).",
                         "location": "gcpwn.modules.gcp.memorystore.enumeration.enum_memorystore"
                     }
                 ]

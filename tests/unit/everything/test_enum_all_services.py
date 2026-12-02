@@ -43,6 +43,7 @@ def _args(**overrides):
         "get": False,
         "iam": False,
         "download_output": None,
+        "max_blobs": 40000,
     }
     # Every gate flag referenced across the spec table defaults to False so a
     # SimpleNamespace never trips _service_selected's getattr fallback.
@@ -145,8 +146,8 @@ def test_compute_resources_arg_building(args_kwargs, tokens, expected):
 @pytest.mark.parametrize(
     "tokens, expected",
     [
-        (("buckets",), ["--iam", "--download", "--output", "/bkt"]),
-        ((), ["--iam"]),  # download disabled -> no --download/--output
+        (("buckets",), ["--iam", "--download", "--output", "/bkt", "--max-blobs", "40000"]),
+        ((), ["--iam", "--max-blobs", "40000"]),  # download disabled -> no --download/--output
     ],
     ids=["download", "no-download"],
 )

@@ -3065,6 +3065,32 @@
       ]
     },
     {
+      "table_name": "memorystore_valkey_instances",
+      "columns": [
+        "project_id",
+        "location",
+        "instance_id",
+        "name",
+        "display_name",
+        "state",
+        "mode",
+        "engine_version",
+        "node_type",
+        "shard_count",
+        "replica_count",
+        "size_gb",
+        "authorization_mode",
+        "transit_encryption_mode",
+        "discovery_address",
+        "discovery_port",
+        "raw_json"
+      ],
+      "primary_keys": [
+        "project_id",
+        "name"
+      ]
+    },
+    {
       "table_name": "dataproc_clusters",
       "columns": [
         "project_id",

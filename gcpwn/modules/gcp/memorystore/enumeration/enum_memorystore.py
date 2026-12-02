@@ -5,6 +5,7 @@ from gcpwn.core.utils.enum_framework import Component, REGION, parse_enum_args, 
 from gcpwn.core.utils.service_runtime import parse_csv_file_args
 from gcpwn.modules.gcp.memorystore.utilities.cluster_helpers import MemorystoreRedisClusterResource
 from gcpwn.modules.gcp.memorystore.utilities.helpers import MemorystoreRedisResource
+from gcpwn.modules.gcp.memorystore.utilities.valkey_helpers import MemorystoreValkeyResource
 
 
 COMPONENTS = [
@@ -20,6 +21,12 @@ COMPONENTS = [
               manual_id_arg="redis_cluster_names",
               manual_template=("projects", "{project_id}", "locations", 0, "clusters", 1),
               manual_help="Clusters as LOCATION/CLUSTER_ID or projects/<pid>/locations/<location>/clusters/<id>."),
+    Component("valkey", MemorystoreValkeyResource, "Memorystore Valkey Instances", "valkey",
+              help_text="Enumerate Memorystore for Valkey instances (memorystore.googleapis.com, distinct from redis.googleapis.com)", scope=REGION,
+              supports_iam=False,
+              manual_id_arg="valkey_instance_names",
+              manual_template=("projects", "{project_id}", "locations", 0, "instances", 1),
+              manual_help="Instances as LOCATION/INSTANCE_ID or projects/<pid>/locations/<location>/instances/<id>."),
 ]
 
 

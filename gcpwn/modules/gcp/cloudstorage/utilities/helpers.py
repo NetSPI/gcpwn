@@ -867,13 +867,14 @@ class CloudStorageBlobsResource(_CloudStorageBaseResource):
         return partial
 
     @classmethod
-    def list_with_client(cls, storage_client: Client, bucket_name: str, debug: Optional[bool] = False, session=None) -> Union[List, None]:
+    def list_with_client(cls, storage_client: Client, bucket_name: str, debug: Optional[bool] = False, session=None, max_blobs: Optional[int] = 40000) -> Union[List, None]:
         """List a bucket's blobs, streaming page-by-page with a running progress count.
 
         Iterates lazily instead of materializing the whole bucket up front, so a huge
         bucket reports progress rather than appearing frozen, and a Ctrl+C is actionable
-        (see _prompt_continue_after_list_interrupt). Returns the blob list, or None on
-        403/404/error."""
+        (see _prompt_continue_after_list_interrupt). Stops at max_blobs (default 40,000)
+        and prints a warning; pass max_blobs=None to enumerate without limit.
+        Returns the blob list, or None on 403/404/error."""
         if debug:
             print(f"[DEBUG] Listing blobs for {bucket_name}")
         blob_list: list = []
@@ -881,6 +882,14 @@ class CloudStorageBlobsResource(_CloudStorageBaseResource):
         try:
             for blob in storage_client.list_blobs(bucket_name):
                 blob_list.append(blob)
+                if max_blobs is not None and len(blob_list) >= max_blobs:
+                    if showed_progress:
+                        print()
+                    print(
+                        f"{UtilityTools.YELLOW}[!] Bucket {bucket_name}: reached --max-blobs cap of "
+                        f"{max_blobs}. Stopping early. Use --max-blobs 0 to enumerate all.{UtilityTools.RESET}"
+                    )
+                    return blob_list
                 if len(blob_list) % cls._LIST_PROGRESS_EVERY == 0:
                     print(f"\r[***] Bucket {bucket_name}: listed {len(blob_list)} blobs so far...", end="")
                     sys.stdout.flush()
@@ -926,18 +935,20 @@ class CloudStorageBlobsResource(_CloudStorageBaseResource):
         return blob_meta
 
     @classmethod
-    def list_with_hmac(cls, storage_client, access_id, secret, bucket_name, project_id, debug=False, session=None):
+    def list_with_hmac(cls, storage_client, access_id, secret, bucket_name, project_id, debug=False, session=None, max_blobs: Optional[int] = 40000):
         """List a bucket's objects via the S3/XML API using an HMAC key.
 
         PAGINATES (boto3 ``list_objects`` returns at most 1000 keys per call) so large
         buckets are not silently truncated to their first 1000 objects, streaming a
-        running count and handling Ctrl+C like the standard-mode path."""
+        running count and handling Ctrl+C like the standard-mode path. Stops at
+        max_blobs (default 40,000); pass max_blobs=None to enumerate without limit."""
         _ = (storage_client, project_id, debug)
         client = _build_hmac_s3_client(access_id, secret)
         if client is None:
             return None
         rows: list = []
         showed_progress = False
+        capped = False
         try:
             for page in client.get_paginator("list_objects").paginate(Bucket=bucket_name):
                 for blob in page.get("Contents", []):
@@ -954,10 +965,15 @@ class CloudStorageBlobsResource(_CloudStorageBaseResource):
                             bucket_name=bucket_name,
                         )
                     )
+                    if max_blobs is not None and len(rows) >= max_blobs:
+                        capped = True
+                        break
                     if len(rows) % cls._LIST_PROGRESS_EVERY == 0:
                         print(f"\r[***] Bucket {bucket_name}: listed {len(rows)} blobs so far...", end="")
                         sys.stdout.flush()
                         showed_progress = True
+                if capped:
+                    break
         except KeyboardInterrupt:
             if showed_progress:
                 print()
@@ -968,6 +984,11 @@ class CloudStorageBlobsResource(_CloudStorageBaseResource):
             return None
         if showed_progress:
             print()
+        if capped:
+            print(
+                f"{UtilityTools.YELLOW}[!] Bucket {bucket_name}: reached --max-blobs cap of "
+                f"{max_blobs}. Stopping early. Use --max-blobs 0 to enumerate all.{UtilityTools.RESET}"
+            )
         return rows
 
     @staticmethod
@@ -1052,11 +1073,13 @@ class CloudStorageBlobsResource(_CloudStorageBaseResource):
         return [client.bucket(row["name"]) for row in rows if row.get("name")]
 
     def list(self, *, parent: str = "", bucket=None, project_id: str | None = None, location: str | None = None,
-             access_mode: str = "standard", access_id: str | None = None, hmac_secret: str | None = None, action_dict=None):
+             access_mode: str = "standard", access_id: str | None = None, hmac_secret: str | None = None,
+             max_blobs: Optional[int] = 40000, action_dict=None):
         """List blobs in a bucket (standard or HMAC mode); ``parent`` is the bucket name.
 
         Records storage.objects.list as evidence against the bucket. Returns dicts (or the
         "Not Enabled"/None sentinel) for the framework to save/summarize.
+        max_blobs caps per-bucket blob enumeration (default 40,000); pass None for no limit.
         """
         # NESTED: ``parent`` is the bucket name; ``bucket`` (object) is still accepted
         # for the download path. Returns dicts so the framework can save/summarize.
@@ -1066,10 +1089,11 @@ class CloudStorageBlobsResource(_CloudStorageBaseResource):
         if not bucket_name:
             return []
         client = self.build_client(pid)
+        cap = max_blobs if max_blobs and max_blobs > 0 else None
         if access_mode == "hmac":
-            rows = self.list_with_hmac(client, access_id, hmac_secret, bucket_name, pid, self.debug, session=self.session)
+            rows = self.list_with_hmac(client, access_id, hmac_secret, bucket_name, pid, self.debug, session=self.session, max_blobs=cap)
         else:
-            rows = self.list_with_client(client, bucket_name, debug=self.debug, session=self.session)
+            rows = self.list_with_client(client, bucket_name, debug=self.debug, session=self.session, max_blobs=cap)
         if rows in ("Not Enabled", None):
             return rows
         record_permissions(

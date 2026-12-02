@@ -44,6 +44,18 @@ def _access_kwargs(args) -> dict:
     }
 
 
+def _blob_kwargs(args) -> dict:
+    # Extends _access_kwargs with the per-bucket blob cap.
+    raw = getattr(args, "max_blobs", 40000)
+    cap = None if (raw is not None and raw <= 0) else raw
+    return {
+        "access_mode": getattr(args, "access_mode", "standard"),
+        "access_id": getattr(args, "access_id", None),
+        "hmac_secret": getattr(args, "hmac_secret", None),
+        "max_blobs": cap,
+    }
+
+
 def _blob_name_filter(blob_name_inputs):
     # --blob-names restricts which listed blobs are kept (and saved); runs as the
     # NESTED enrich step before save/summary.
@@ -81,7 +93,7 @@ COMPONENTS = [
         "blobs", CloudStorageBlobsResource, "Cloud Storage Blobs", "Buckets",
         help_text="Enumerate Cloud Storage blobs", scope=NESTED, parent_key="buckets",
         dependency_label="Buckets", supports_get=False, supports_iam=False, summarize=False,
-        list_kwargs=_access_kwargs,
+        list_kwargs=_blob_kwargs,
     ),
 ]
 ALL_KEYS = ["hmac_keys", "buckets", "blobs"]
@@ -100,6 +112,10 @@ def _parse_args(user_args):
         parser.add_argument("--hmac-secret", type=str, help="HMAC secret")
         parser.add_argument("--threads", type=int, default=1, help="Number of download worker threads")
         parser.add_argument("--list-hmac-secrets", action="store_true", help="List saved HMAC secrets")
+        parser.add_argument(
+            "--max-blobs", type=int, default=40000, metavar="N",
+            help="Per-bucket blob enumeration cap (default 40000; use 0 for no limit)",
+        )
 
     return parse_component_args(
         user_args,

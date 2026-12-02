@@ -1,5 +1,5 @@
 # Core utilities
-boto3>=1.44.13,<2
+boto3>=1.44.10,<2
 pandas==3.1.1
 requests==2.34.2
 
@@ -51,6 +51,8 @@ google-cloud-iap==1.23.0
 google-cloud-kms==3.19.0
 google-cloud-logging==3.17.1
 google-cloud-notebooks==1.18.0
+google-cloud-filestore==1.18.0
+google-cloud-memorystore==0.5.9
 google-cloud-orchestration-airflow==1.23.0
 google-cloud-org-policy==1.19.0
 google-cloud-pubsub==2.44.0

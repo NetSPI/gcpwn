@@ -148,7 +148,7 @@ _MODULE_TOKEN_ALIASES: dict[str, str] = {
     "appengine": "app_engine", "gae": "app_engine",
     "secrets": "cloud_secretsmanager", "secretmanager": "cloud_secretsmanager",
     "secretsmanager": "cloud_secretsmanager",
-    "redis": "cloud_redis", "memorystore": "cloud_redis",
+    "redis": "cloud_redis", "memorystore": "cloud_redis", "valkey": "cloud_redis",
     "iam": "cloud_iam",
     "run": "cloud_run",
     "sql": "cloud_sql",
@@ -275,7 +275,7 @@ _SERVICE_ENABLED_API: dict[str, tuple[str, ...]] = {
     "app_engine": ("appengine.googleapis.com",),
     "cloud_secretsmanager": ("secretmanager.googleapis.com",),
     "storage_transfer": ("storagetransfer.googleapis.com",),
-    "cloud_redis": ("redis.googleapis.com",),
+    "cloud_redis": ("redis.googleapis.com", "memorystore.googleapis.com"),
     "cloud_run": ("run.googleapis.com",),
     "cloud_sql": ("sqladmin.googleapis.com", "sql-component.googleapis.com"),
     "cloud_kms": ("cloudkms.googleapis.com",),
@@ -396,6 +396,7 @@ class ServiceSpec:
     download_output: bool = False        # append --output <dir> once when any download fired
     extra_args: tuple[str, ...] = ()     # always-prepended args (e.g. iam's component flags)
     opt_in: bool = False                 # NEVER runs under every_flag_missing; only when its gate flag is set
+    max_blobs: bool = False              # forward --max-blobs N to the service module
 
 
 # Order mirrors the original sequential run. Resource Manager, Workspace Cloud
@@ -415,7 +416,7 @@ _SERVICES: tuple[ServiceSpec, ...] = (
                 threads=True, regions=True, iam=True, get_tokens=("function_env",), download_output=True,
                 downloads=((("function_source",), ("--download",)),)),
     ServiceSpec(("cloud_storage",), "gcpwn.modules.gcp.cloudstorage.enumeration.enum_cloudstorage",
-                iam=True, download_output=True, downloads=((("buckets",), ("--download",)),)),
+                iam=True, download_output=True, max_blobs=True, downloads=((("buckets",), ("--download",)),)),
     ServiceSpec(("cloud_bigquery",), "gcpwn.modules.gcp.bigquery.enumeration.enum_bigquery",
                 downloads=((("bigquery_tables",), ("--download", "table")),)),
     ServiceSpec(("cloud_bigtable",), "gcpwn.modules.gcp.bigtable.enumeration.enum_bigtable"),
@@ -581,6 +582,8 @@ def _build_service_args(spec: "ServiceSpec", args, download_requested) -> list[s
             any_download = True
     if spec.download_output and any_download and args.download_output:
         module_args.extend(["--output", args.download_output])
+    if spec.max_blobs:
+        module_args.extend(["--max-blobs", str(getattr(args, "max_blobs", 40000))])
     return module_args
 
 
@@ -1553,6 +1556,14 @@ def run_module(user_args, session):
     execution_group = parser.add_argument_group("Execution & Resume")
     scope_group = parser.add_argument_group("Region / Zone Scope")
     output_group.add_argument("--download-output", required=False, help="Output directory for downloaded artifacts")
+    output_group.add_argument(
+        "--max-blobs",
+        dest="max_blobs",
+        type=int,
+        default=40000,
+        metavar="N",
+        help="Per-bucket Cloud Storage blob enumeration cap (default 40000; use 0 for no limit)",
+    )
     output_group.add_argument(
         "--download-timeout",
         dest="download_timeout",
