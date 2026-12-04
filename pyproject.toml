@@ -35,7 +35,7 @@ table = [
   "prettytable==3.19.0"
 ]
 excel = [
-  "xlsxwriter==3.3.4"
+  "xlsxwriter==3.3.5"
 ]
 dataflow = [
   "apache-beam[gcp]>=2.50.0"
