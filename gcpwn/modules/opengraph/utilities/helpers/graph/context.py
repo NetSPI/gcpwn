@@ -51,8 +51,10 @@ class OpenGraphBuildOptions:
     # edge/node emission and bindings_with_direct_dangerous_edges are computed independently.
     build_aggregation: bool = False
     # Opt-in edge pre-condition enforcement. Recognized tokens: 'all' (enforce everything),
-    # 'resource-metadata' (resource_metadata_require node flags), 'target-perms'
-    # (target_requires_permissions SA checks), 'service-agent' (service_agent_requirements).
+    # 'resource-metadata' (mechanical resource requirements: has_workload_pool for WIF token exchange),
+    # 'prereq-sa' (SA capability prerequisites: is_cf_build_capable, is_cf_v2_build_capable, is_im_sa_capable),
+    # 'target-perms' (target_requires_permissions SA checks),
+    # 'service-agent' (service_agent_requirements).
     # Empty frozenset (default) = skip all checks; pass tokens to enforce specific ones.
     add_context: "frozenset[str]" = frozenset()
 
@@ -159,7 +161,7 @@ class OpenGraphBuildContext:
         "workspace_drive_files": "workspace_drive_files",
         # GKE clusters, node pools, and GKEHub memberships -> seed k8scluster/fleetmembership
         # resource types so PE edge rules can find them as targets.
-        # gke_node_pools feeds has_node_sa on each cluster (CREATE_GKE_POD_STEAL_NODE_SA).
+        # gke_node_pools feeds has_workload_pool on each cluster (EXCHANGE_KSA_TOKEN_VIA_WIF).
         "gke_clusters": "gke_clusters",
         "gke_node_pools": "gke_node_pools",
         "gkehub_memberships": "gkehub_memberships",

@@ -1,0 +1,39 @@
+{
+  "_note": "Fixture for --add-context prereq-sa 'allow through' tests (CF V1 with a build-capable SA). The build SA holds roles/cloudbuild.builds.builder at project scope, satisfying is_cf_build_capable. With prereq-sa token the edge should STILL fire because a capable build SA exists.",
+  "abstract_tree_hierarchy": [
+    {"name": "organizations/111111111111", "type": "organization", "display_name": "example-org", "project_id": "", "parent": ""},
+    {"name": "projects/test-project-1", "type": "project", "display_name": "test-project-1", "project_id": "test-project-1", "parent": "organizations/111111111111"}
+  ],
+  "iam_allow_policies": [
+    {
+      "project_id": "test-project-1",
+      "resource_type": "project",
+      "resource_name": "projects/test-project-1",
+      "_note": "attacker: roles/cloudfunctions.developer; build-capable: roles/cloudbuild.builds.builder (is_cf_build_capable=True)",
+      "policy": "{\"bindings\":[{\"role\":\"roles/cloudfunctions.developer\",\"members\":[\"serviceAccount:attacker@test-project-1.iam.gserviceaccount.com\"]},{\"role\":\"roles/cloudbuild.builds.builder\",\"members\":[\"serviceAccount:build-capable@test-project-1.iam.gserviceaccount.com\"]}]}"
+    },
+    {
+      "project_id": "test-project-1",
+      "resource_type": "service-account",
+      "resource_name": "projects/test-project-1/serviceAccounts/build-capable@test-project-1.iam.gserviceaccount.com",
+      "_note": "attacker has actAs on the build-capable SA — prereq-sa check should PASS for this SA",
+      "policy": "{\"bindings\":[{\"role\":\"roles/iam.serviceAccountUser\",\"members\":[\"serviceAccount:attacker@test-project-1.iam.gserviceaccount.com\"]}]}"
+    },
+    {
+      "project_id": "test-project-1",
+      "resource_type": "service-account",
+      "resource_name": "projects/test-project-1/serviceAccounts/target-sa@test-project-1.iam.gserviceaccount.com",
+      "_note": "attacker has actAs on the target SA (the exfil target)",
+      "policy": "{\"bindings\":[{\"role\":\"roles/iam.serviceAccountUser\",\"members\":[\"serviceAccount:attacker@test-project-1.iam.gserviceaccount.com\"]}]}"
+    }
+  ],
+  "gke_clusters": [],
+  "gke_node_pools": [],
+  "iam_service_accounts": [],
+  "iam_roles": [],
+  "workspace_users": [],
+  "workspace_groups": [],
+  "workspace_group_memberships": [],
+  "workspace_admin_roles": [],
+  "workspace_role_assignments": []
+}

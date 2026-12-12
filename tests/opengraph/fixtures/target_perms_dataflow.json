@@ -1,0 +1,45 @@
+{
+  "_note": "Fixture for --add-context target-perms tests (Dataflow dataflow.jobs.get). Obfuscated from a live enumeration. The test verifies that CREATE_DATAFLOW_JOB_AS_SA is filtered when the target SA does not hold dataflow.jobs.get. Since dataflow.jobs.get is not in any predefined role, the target SA must hold a custom role that includes it.",
+  "abstract_tree_hierarchy": [
+    {"name": "organizations/111111111111", "type": "organization", "display_name": "example-org", "project_id": "", "parent": ""},
+    {"name": "projects/test-project-1", "type": "project", "display_name": "test-project-1", "project_id": "test-project-1", "parent": "organizations/111111111111"}
+  ],
+  "iam_allow_policies": [
+    {
+      "project_id": "test-project-1",
+      "resource_type": "project",
+      "resource_name": "projects/test-project-1",
+      "_note": "attacker: roles/dataflow.developer (dataflow.jobs.create); df-worker: custom role with dataflow.jobs.get",
+      "policy": "{\"bindings\":[{\"role\":\"roles/dataflow.developer\",\"members\":[\"serviceAccount:attacker@test-project-1.iam.gserviceaccount.com\"]},{\"role\":\"projects/test-project-1/roles/DataflowWorker\",\"members\":[\"serviceAccount:df-worker@test-project-1.iam.gserviceaccount.com\"]}]}"
+    },
+    {
+      "project_id": "test-project-1",
+      "resource_type": "service-account",
+      "resource_name": "projects/test-project-1/serviceAccounts/df-worker@test-project-1.iam.gserviceaccount.com",
+      "_note": "attacker has actAs on df-worker; df-worker holds dataflow.jobs.get via DataflowWorker custom role at project level",
+      "policy": "{\"bindings\":[{\"role\":\"roles/iam.serviceAccountUser\",\"members\":[\"serviceAccount:attacker@test-project-1.iam.gserviceaccount.com\"]}]}"
+    },
+    {
+      "project_id": "test-project-1",
+      "resource_type": "service-account",
+      "resource_name": "projects/test-project-1/serviceAccounts/df-plain@test-project-1.iam.gserviceaccount.com",
+      "_note": "attacker has actAs on df-plain; df-plain has NO dataflow.jobs.get — should be filtered with target-perms token",
+      "policy": "{\"bindings\":[{\"role\":\"roles/iam.serviceAccountUser\",\"members\":[\"serviceAccount:attacker@test-project-1.iam.gserviceaccount.com\"]}]}"
+    }
+  ],
+  "iam_roles": [
+    {
+      "name": "projects/test-project-1/roles/DataflowWorker",
+      "_note": "Custom role providing dataflow.jobs.get — not in any predefined role, so must be a custom role in the fixture",
+      "included_permissions": "[\"dataflow.jobs.get\"]"
+    }
+  ],
+  "gke_clusters": [],
+  "gke_node_pools": [],
+  "iam_service_accounts": [],
+  "workspace_users": [],
+  "workspace_groups": [],
+  "workspace_group_memberships": [],
+  "workspace_admin_roles": [],
+  "workspace_role_assignments": []
+}

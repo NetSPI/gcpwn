@@ -1,0 +1,77 @@
+{
+  "_note": "Fixture for --add-context resource-metadata tests (GKE has_node_sa / has_workload_pool). Obfuscated from a live enumeration: project IDs, SA emails, org IDs, and cluster names are replaced with test placeholders.",
+  "abstract_tree_hierarchy": [
+    {"name": "organizations/111111111111", "type": "organization", "display_name": "example-org", "project_id": "", "parent": ""},
+    {"name": "projects/test-project-1", "type": "project", "display_name": "test-project-1", "project_id": "test-project-1", "parent": "organizations/111111111111"}
+  ],
+  "iam_allow_policies": [
+    {
+      "project_id": "test-project-1",
+      "resource_type": "project",
+      "resource_name": "projects/test-project-1",
+      "policy": "{\"bindings\":[{\"role\":\"roles/container.developer\",\"members\":[\"serviceAccount:attacker@test-project-1.iam.gserviceaccount.com\"]}]}"
+    }
+  ],
+  "gke_clusters": [
+    {
+      "project_id": "test-project-1",
+      "name": "projects/test-project-1/locations/us-central1/clusters/cluster-node-sa",
+      "cluster_id": "cluster-node-sa",
+      "location": "us-central1",
+      "status": "RUNNING",
+      "workload_pool": "",
+      "_note": "has_node_sa=True because a node pool below sets config_service_account"
+    },
+    {
+      "project_id": "test-project-1",
+      "name": "projects/test-project-1/locations/us-central1/clusters/cluster-wif",
+      "cluster_id": "cluster-wif",
+      "location": "us-central1",
+      "status": "RUNNING",
+      "workload_pool": "test-project-1.svc.id.goog",
+      "_note": "has_workload_pool=True because workload_pool is non-empty"
+    },
+    {
+      "project_id": "test-project-1",
+      "name": "projects/test-project-1/locations/us-central1/clusters/cluster-plain",
+      "cluster_id": "cluster-plain",
+      "location": "us-central1",
+      "status": "RUNNING",
+      "workload_pool": "",
+      "_note": "has_node_sa=False, has_workload_pool=False — baseline cluster"
+    }
+  ],
+  "gke_node_pools": [
+    {
+      "project_id": "test-project-1",
+      "cluster_name": "projects/test-project-1/locations/us-central1/clusters/cluster-node-sa",
+      "node_pool_id": "default-pool",
+      "name": "projects/test-project-1/locations/us-central1/clusters/cluster-node-sa/nodePools/default-pool",
+      "config_service_account": "custom-node-sa@test-project-1.iam.gserviceaccount.com",
+      "_note": "Non-empty config_service_account sets has_node_sa=True on parent cluster"
+    },
+    {
+      "project_id": "test-project-1",
+      "cluster_name": "projects/test-project-1/locations/us-central1/clusters/cluster-wif",
+      "node_pool_id": "default-pool",
+      "name": "projects/test-project-1/locations/us-central1/clusters/cluster-wif/nodePools/default-pool",
+      "config_service_account": "",
+      "_note": "Empty config_service_account — cluster-wif is WIF-enabled but no custom node SA"
+    },
+    {
+      "project_id": "test-project-1",
+      "cluster_name": "projects/test-project-1/locations/us-central1/clusters/cluster-plain",
+      "node_pool_id": "default-pool",
+      "name": "projects/test-project-1/locations/us-central1/clusters/cluster-plain/nodePools/default-pool",
+      "config_service_account": "",
+      "_note": "Empty config_service_account — no custom node SA"
+    }
+  ],
+  "iam_service_accounts": [],
+  "iam_roles": [],
+  "workspace_users": [],
+  "workspace_groups": [],
+  "workspace_group_memberships": [],
+  "workspace_admin_roles": [],
+  "workspace_role_assignments": []
+}

@@ -267,12 +267,13 @@ Optional flags:
 - `--reset`: clear prior OpenGraph DB state before generation.
 - `--add-context [TOKEN[,TOKEN...]]`: by default all context checks are off — edges fire whenever the IAM binding exists, without requiring that related resource metadata or service agent data was actually collected. Use `--add-context` to opt in to stricter filtering when you ran a full enum and want fewer false positives. Bare `--add-context` enables everything (same as `all`). Tokens can be combined with commas.
 
-  | Token | Example |
-  |---|---|
-  | `resource-metadata` | Cloud Functions V1 deployment: to deploy a function and run code as the target SA, you also need `actAs` on the Cloud Build SA that actually performs the build — that's a **second SA** you must control, not the target. Without this token the edge fires if you have `actAs` on any SA + the function permissions. With it, gcpwn additionally checks that there's a Cloud Build SA in the project that actually has the minimum build permissions (`is_cf_build_capable`). Use this when you want to know whether the full chain is feasible, not just whether the IAM binding is there. |
-  | `target-perms` | Dataflow job: the job needs to call `dataflow.jobs.get` on itself to initialise. Without this token the edge fires on the IAM binding alone. With it, gcpwn checks that the target SA actually holds that permission (confirmed via enumeration), so you only see paths where the job would actually run. |
-  | `service-agent` | Vertex AI job: GCP automatically grants its own service agent `serviceAccountTokenCreator` on SAs so it can run jobs as them. Without this token the edge assumes that grant is in place. With it, gcpwn requires the service agent binding was actually found during IAM enumeration. Only use this if your enum was thorough enough to capture service-agent bindings. |
-  | `all` | All three checks above |
+  | Token | Description | Attacker scenario |
+  |---|---|---|
+  | `resource-metadata` | Resource must have a confirmed mechanical property that makes the attack physically possible | You have `container.serviceAccounts.createToken` on a project with 10 GKE clusters. Without this token, `EXCHANGE_KSA_TOKEN_VIA_WIF` fires to every cluster — but WIF token exchange requires calling the STS API with a cluster-scoped OIDC token, which only works if the cluster actually has a WIF pool configured. With it, the edge only fires for clusters where `enum_gke` confirmed `workload_pool` is set. |
+  | `prereq-sa` | A prerequisite SA must have confirmed capability from enumeration | Cloud Functions V1 deploy is a two-SA attack: you need `actAs` on **both** the target SA and a Cloud Build SA that actually holds the `cloudbuild.builds.create` permission. Without this token the edge fires as long as you have `actAs` on the target — even if the build SA was never found or is capability-less. With it, the edge is suppressed unless a capable build SA was confirmed in IAM enumeration. |
+  | `target-perms` | Target SA must hold a specific permission confirmed by enumeration | Dataflow job impersonation requires the worker SA to call the Dataflow API during initialisation (`dataflow.jobs.get`). Without this token the edge fires to every SA you can `actAs`. With it, it only fires to SAs where IAM enumeration confirmed `dataflow.jobs.get` — either via a bound role or via `testIamPermissions`. |
+  | `service-agent` | GCP-managed service agent must have an explicit IAM binding confirmed by enumeration | Infrastructure Manager and Apigee require their service agent to hold `roles/iam.serviceAccountUser` on the target SA before they can impersonate it — GCP does **not** auto-grant this. Without this token, `config.admin` → target SA edges fire for every SA you can reach. With it, the edge only fires to SAs where the IM service agent (`service-<project-num>@gcp-sa-config.iam.gserviceaccount.com`) was confirmed to have that binding in IAM enumeration. |
+  | `all` | All four checks above | Use after a full `enum_all` run when you want the most accurate attack graph with minimal false positives. |
 
   ```bash
   # Default — no context checks, maximum edge coverage (may include false positives)
@@ -285,7 +286,8 @@ Optional flags:
   modules run process_og_gcpwn_data --expand-inherited --reset --out output.json \
     --add-context
 
-  # Only enforce resource-metadata checks (you have deep enum but no service-agent data)
+  # Partial: resource + target-perms only (useful when you have full enum but
+  # Cloud Build SA capability wasn't collected and IM isn't in scope)
   modules run process_og_gcpwn_data --expand-inherited --reset --out output.json \
     --add-context resource-metadata,target-perms
   ```

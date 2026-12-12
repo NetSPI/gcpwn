@@ -6,7 +6,7 @@
       "on",
       "include_all_only",
       "default_include",
-      "require_node_sa",
+      "resource_metadata",
       "description",
       "example_command",
       "example_gcpwn_command",
@@ -17,7 +17,8 @@
       "example_gcloud_command_caveats",
       "example_curl_command_caveats"
     ],
-    "require_node_sa": "Boolean (single-perm only). When true, the edge only fires against k8scluster resources that have at least one node pool with a non-default service account attached (config_service_account in gke_node_pools). Meaningless attack paths to clusters that run as Compute Engine default SA are suppressed.",
+    "resource_metadata": "Object (single-perm only). Maps resource state keys to required values. Keys: has_workload_pool (k8scluster has Workload Identity enabled — mechanical requirement for WIF token exchange), enable_oslogin (Compute instance has OS Login enabled). Gated by --add-context resource-metadata token.",
+    "prereq_sa": "Object (combo act_as selector only). Maps SA capability keys to required values. Keys: is_cf_build_capable (SA has Cloud Build project permissions for CF V1), is_cf_v2_build_capable (SA has Cloud Build project permissions for CF V2), is_im_sa_capable (SA has Infrastructure Manager state permissions). Gated by --add-context prereq-sa token.",
     "default_include": "Boolean. When true, this rule is loaded in the DEFAULT edge set even though its category is not in the default category selection (priv_escalation). Used to keep a single high-value resource-access edge (CAN_READ_SECRET_DATA) on by default while the rest of sensitive_resource_access stays opt-in via --edge-categories. Rules flagged default_include always load unless a category filter would otherwise include them anyway.",
     "combo_fields": [
       "requires",
@@ -515,7 +516,7 @@
           "container.serviceAccounts.createToken"
         ],
         "on": "k8scluster",
-        "require_workload_pool": true,
+        "resource_metadata": {"has_workload_pool": true},
         "description": "Mint a K8s ServiceAccount JWT via the K8s TokenRequest API (container.serviceAccounts.createToken), then exchange it for a GCP access token via Workload Identity Federation. Requires a user-managed WIF pool configured with the cluster’s OIDC issuer as a provider, and the K8s SA principal must have roles/iam.workloadIdentityUser on the target GCP SA. Three HTTP calls: (1) POST /api/v1/namespaces/NS/serviceaccounts/KSA/token with audience=WIF_PROVIDER_RESOURCE_NAME; (2) POST sts.googleapis.com/v1/token with subject_token=JWT; (3) POST iamcredentials generateAccessToken with the federated token. No pod required; no actAs required. Note: The GKE-native *.svc.id.goog pool cannot be used via the public STS API — only user-managed WIF pools work for this path.",
         "via": "resource",
         "example_gcpwn_command": "modules run exploit_gke_cluster_sa --cluster {target_resource} --location ZONE --mode exchange-ksa-via-wif --ksa-name KSA_NAME --wif-audience //iam.googleapis.com/projects/PROJ_NUM/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID --wif-gcp-sa TARGET_SA@PROJECT.iam.gserviceaccount.com --cluster-endpoint ENDPOINT_IP --cluster-ca BASE64_CA"
@@ -525,7 +526,6 @@
           "container.pods.attach"
         ],
         "on": "k8scluster",
-        "require_node_sa": true,
         "description": "Attach to a running pod's stdin/stdout via the Kubernetes WebSocket attach subresource. Send a shell command to query the GCE metadata server at 169.254.169.254 to steal the node SA token. No actAs required — the SA is already bound to the node by the cluster admin. Note: kubectl requires container.pods.get before attaching (pre-flight GET); the raw K8s WebSocket attach subresource does NOT enforce this. Use the Python kubernetes client stream() or direct WebSocket to exploit with only container.pods.attach. The exploit module uses stream() to bypass kubectl entirely. container.pods.exec (kubectl exec) is a separate permission not covered by this edge.",
         "via": "resource",
         "example_gcpwn_command": "modules run exploit_gke_cluster_sa --cluster {target_resource} --location ZONE --mode attach-pod-steal-node-sa --pod TARGET_POD_NAME --cluster-endpoint ENDPOINT_IP --cluster-ca BASE64_CA"
@@ -535,7 +535,6 @@
           "container.clusters.impersonate"
         ],
         "on": "k8scluster",
-        "require_node_sa": true,
         "description": "The GCP IAM permission container.clusters.impersonate enables kubectl --as-group=system:masters which bypasses all K8s RBAC checks. system:masters is bound to cluster-admin, granting full cluster access. This is equivalent to cluster-admin without needing K8s RBAC changes.",
         "via": "resource",
         "example_gcpwn_command": "modules run exploit_gke_cluster_sa --cluster {target_resource} --location ZONE --mode impersonate-masters"
@@ -545,7 +544,6 @@
           "container.pods.create"
         ],
         "on": "k8scluster",
-        "require_node_sa": true,
         "description": "Create a pod on an existing GKE cluster. The pod hits the GCE metadata endpoint (169.254.169.254) to steal the node SA token. No actAs required — the SA is already bound to the node by the cluster admin; all pods on that node passively inherit it from the metadata server. Attacker controls pod spec (privileged mode, host networking, host PID). For WIF-based token theft without a pod, see EXCHANGE_KSA_TOKEN_VIA_WIF.",
         "via": "resource",
         "example_gcpwn_command": "modules run exploit_gke_cluster_sa --cluster {target_resource} --location ZONE --mode steal-pod-token"
@@ -920,7 +918,7 @@
               "iam.serviceAccounts.actAs"
             ],
             "on": "service-account",
-            "resource_metadata_require": {
+            "prereq_sa": {
               "is_cf_build_capable": true
             }
           }
@@ -987,7 +985,7 @@
               "iam.serviceAccounts.actAs"
             ],
             "on": "service-account",
-            "resource_metadata_require": {
+            "prereq_sa": {
               "is_cf_build_capable": true
             }
           }
@@ -1047,7 +1045,7 @@
               "iam.serviceAccounts.actAs"
             ],
             "on": "service-account",
-            "resource_metadata_require": {
+            "prereq_sa": {
               "is_cf_v2_build_capable": true
             }
           }
@@ -1106,7 +1104,7 @@
               "iam.serviceAccounts.actAs"
             ],
             "on": "service-account",
-            "resource_metadata_require": {
+            "prereq_sa": {
               "is_cf_v2_build_capable": true
             }
           }
@@ -2445,7 +2443,7 @@
             "iam.serviceAccounts.actAs"
           ],
           "on": "service-account",
-          "resource_metadata_require": {
+          "prereq_sa": {
             "is_im_sa_capable": true
           },
           "enforcement": "sync"

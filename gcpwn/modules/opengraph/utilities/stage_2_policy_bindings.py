@@ -523,9 +523,13 @@ def build_scope_and_resource_indexes(
             or str(scope_display_by_name.get(resource_name) or ""),
             "project_id": resolved_project_id,
         }
-        if resource_type == "service-account" and resource_name in _cf_build_capable:
+        # _cf_build_capable contains bare emails; resource_name from iam_allow_policies
+        # rows is a full path (projects/.../serviceAccounts/email@...). Extract the email
+        # component so the membership check works for both path forms.
+        _sa_email_key = resource_name.rsplit("/", 1)[-1] if "/" in resource_name else resource_name
+        if resource_type == "service-account" and _sa_email_key in _cf_build_capable:
             member_entry["is_cf_build_capable"] = True
-        if resource_type == "service-account" and resource_name in _cf_v2_build_capable:
+        if resource_type == "service-account" and _sa_email_key in _cf_v2_build_capable:
             member_entry["is_cf_v2_build_capable"] = True
         if resource_type == "service-account" and resource_name in _im_sa_capable:
             member_entry["is_im_sa_capable"] = True

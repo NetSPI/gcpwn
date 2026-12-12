@@ -334,13 +334,11 @@ def _normalized_rule(name: str, raw_rule: dict[str, Any]) -> dict[str, Any]:
                         if str(item).strip()
                     },
                 }
-                # Carry the resource-metadata gate through normalization. Without this,
-                # require_node_sa / require_workload_pool / require_active_execution
-                # (desugared into resource_metadata_require) are silently dropped here,
-                # making those gates no-ops in the matching path.
-                metadata_require = raw_selector_value.get("resource_metadata_require")
-                if isinstance(metadata_require, dict) and metadata_require:
-                    selector["resource_metadata_require"] = dict(metadata_require)
+                # Carry resource-metadata and prereq-sa gates through normalization.
+                for _meta_key in ("resource_metadata", "prereq_sa"):
+                    _meta_data = raw_selector_value.get(_meta_key)
+                    if isinstance(_meta_data, dict) and _meta_data:
+                        selector[_meta_key] = dict(_meta_data)
         return selector
 
     requires_groups: list[dict[str, Any]] = []
@@ -537,25 +535,16 @@ def expand_single_permission_rules(raw_rules: dict[str, dict[str, Any]] | None) 
         rule_copy = {
             key: value for key, value in raw_rule.items()
             if key not in {"permission", "permissions", "on",
-                           "resource_scopes_possible", "require_node_sa",
-                           "require_workload_pool", "require_active_execution"}
+                           "resource_scopes_possible", "require_workload_pool"}
         }
         # `on: "type"` shorthand -> target_selector (skip if target_selector already present)
         on_type = str(raw_rule.get("on") or "").strip()
         if on_type and not rule_copy.get("target_selector"):
             selector: dict[str, Any] = {"mode": "resource_types", "resource_types": [on_type]}
-            # require_node_sa: true → only match clusters with a non-default SA on at least
-            # one node pool (populated during index build from gke_node_pools rows).
-            if raw_rule.get("require_node_sa"):
-                selector["resource_metadata_require"] = {"has_node_sa": True}
-            # require_workload_pool: true → only match clusters with Workload Identity enabled
-            # (workload_pool column non-empty in gke_clusters, propagated as has_workload_pool).
+            if raw_rule.get("resource_metadata"):
+                selector["resource_metadata"] = dict(raw_rule["resource_metadata"])
             elif raw_rule.get("require_workload_pool"):
-                selector["resource_metadata_require"] = {"has_workload_pool": True}
-            # require_active_execution: true → only match jobs that have at least one
-            # currently running execution (running_count > 0 from cloudrun_job_executions).
-            elif raw_rule.get("require_active_execution"):
-                selector["resource_metadata_require"] = {"has_active_execution": True}
+                selector["resource_metadata"] = {"has_workload_pool": True}
             rule_copy["target_selector"] = selector
         if not rule_copy.get("requires_any"):
             rule_copy["requires_any"] = perms
@@ -612,9 +601,10 @@ def _desugar_multi_permission_rule(name: str, raw_rule: dict[str, Any]) -> dict[
             status_in = spec.get("status_in")
             if isinstance(status_in, list) and status_in:
                 selector["status_in"] = list(status_in)
-            metadata_require = spec.get("resource_metadata_require")
-            if isinstance(metadata_require, dict) and metadata_require:
-                selector["resource_metadata_require"] = dict(metadata_require)
+            for _meta_key in ("resource_metadata", "prereq_sa"):
+                _meta_data = spec.get(_meta_key)
+                if isinstance(_meta_data, dict) and _meta_data:
+                    selector[_meta_key] = dict(_meta_data)
             group["target_selector"] = selector
         return group
 
@@ -1455,20 +1445,31 @@ def _scope_contains_resource(
     return False
 
 
+# Keys gated by the 'prereq-sa' token — SA capability prerequisites that must be
+# satisfied for the exploitation chain to work (e.g. a Cloud Build SA with the
+# minimum permissions). Distinct from plain resource state (resource-metadata token).
+_PREREQ_SA_KEYS: frozenset[str] = frozenset(
+    {"is_cf_build_capable", "is_cf_v2_build_capable", "is_im_sa_capable"}
+)
+
+
 def _resource_metadata_filter_passes(
     resource: dict[str, Any],
     metadata_require: dict[str, Any],
     *,
     project_oslogin_by_project_id: dict[str, bool | None],
+    add_context: "frozenset[str]" = frozenset(),
 ) -> bool:
-    """Return True only if the resource satisfies every key in metadata_require.
+    """Return True only if the resource satisfies every active key in metadata_require.
 
-    Currently supports:
-      enable_oslogin: true  — instance-level metadata_enable_os_login, with project-level fallback.
-        If neither instance nor project has it set (or the value is False), the filter fails.
-        Defaults to False (do not graph the edge) when data is absent.
+    Keys in _PREREQ_SA_KEYS are gated by the 'prereq-sa' add_context token;
+    all other keys are gated by the 'resource-metadata' token.  A key whose
+    token is not active is skipped (treated as passing) rather than enforced.
     """
     for key, required_value in metadata_require.items():
+        token = "prereq-sa" if key in _PREREQ_SA_KEYS else "resource-metadata"
+        if _skip_prereq(add_context, token):
+            continue
         if key == "enable_oslogin":
             rd = resource.get("resourcedata") or {}
             instance_flag = rd.get("metadata_enable_os_login")
@@ -1483,16 +1484,9 @@ def _resource_metadata_filter_passes(
                 effective = bool(proj_flag) if proj_flag is not None else False
             if bool(effective) != bool(required_value):
                 return False
-        elif key == "has_node_sa":
-            rd = resource.get("resourcedata") or {}
-            if bool(rd.get("has_node_sa")) != bool(required_value):
-                return False
         elif key == "has_workload_pool":
             rd = resource.get("resourcedata") or {}
             if bool(rd.get("has_workload_pool")) != bool(required_value):
-                return False
-        elif key == "has_active_execution":
-            if bool(resource.get("has_active_execution")) != bool(required_value):
                 return False
         elif key == "is_cf_build_capable":
             if bool(resource.get("is_cf_build_capable")) != bool(required_value):
@@ -1564,12 +1558,17 @@ def _target_candidates_for_entry(
             normalized_status = _STATUS_NORM.get(status_token, status_token)
             if not status_token or (normalized_status not in selected_statuses and status_token not in selected_statuses):
                 continue
-        metadata_require = selector.get("resource_metadata_require")
-        if isinstance(metadata_require, dict) and metadata_require and not _skip_prereq(add_context, "resource-metadata"):
+        _rm_data = selector.get("resource_metadata") or {}
+        _ps_data = selector.get("prereq_sa") or {}
+        _all_meta = {**_rm_data, **_ps_data}
+        if _all_meta and not (
+            _skip_prereq(add_context, "resource-metadata") and _skip_prereq(add_context, "prereq-sa")
+        ):
             if not _resource_metadata_filter_passes(
                 resource,
-                metadata_require,
+                _all_meta,
                 project_oslogin_by_project_id=project_oslogin_by_project_id or {},
+                add_context=add_context,
             ):
                 continue
         if not project_scoped_pool and not _scope_contains_resource(
@@ -2249,6 +2248,10 @@ def _filter_targets_requiring_perms(
         email = str(target.get("resource_name") or "").strip()
         if not email:
             return False
+        # resource_name from SA-level bindings is a full path (projects/.../serviceAccounts/email).
+        # sa_project_perms_index is keyed by bare email or serviceAccount:<email>; normalize here.
+        if "/" in email and "@" in email:
+            email = email.rsplit("/", 1)[-1]
         # sa_project_perms_index is keyed by the grantee's PRINCIPAL id (serviceAccount:<email>),
         # not the bare SA email, so look the target up in that form (fall back to the bare email
         # for any non-SA target). A target SA may also live in a different project than the acting
@@ -2384,6 +2387,9 @@ def _filter_targets_service_agent_sa_reqs(
         if rtype != "service-account":
             filtered[key] = target
             continue
+        # resource_name from SA-level scope targets is a full path; extract bare email.
+        if "/" in sa_email and "@" in sa_email:
+            sa_email = sa_email.rsplit("/", 1)[-1]
         # Try project_id first, then infer from SA home project
         sa_resource_name = f"projects/{project_id}/serviceAccounts/{sa_email}"
         home_pid = _sa_home_project_from_email(sa_email)
@@ -3253,6 +3259,46 @@ def _emit_iam_binding_edges_from_entries(
                             ),
                             "edge_type": hop_edge_type,
                         }
+                        # Gate: capability hops can carry prereq_sa on a requires group
+                        # (e.g. CF V1 build SA must be is_cf_build_capable). Without this
+                        # check the token would be ignored for capability-mode combos because
+                        # capability hops never call _collect_targets_for_contributor.
+                        if not _skip_prereq(add_context, "prereq-sa"):
+                            _prereq_sa_ok = True
+                            for _gid in sorted(hop_from_groups):
+                                _gid_sel = _selector_for_group(_gid)
+                                _ps_data = _gid_sel.get("prereq_sa")
+                                if not _ps_data:
+                                    continue
+                                _gid_contributors = _contributors_for_group_ids({_gid})
+                                _gid_has_valid = False
+                                for _c in _gid_contributors:
+                                    _c_proj = str(_c.project_id or "").strip()
+                                    _c_scope = str(_c.effective_scope_name or "").strip()
+                                    _c_stype = str(_c.effective_scope_type or "").strip().lower()
+                                    _cand = scope_resource_indexes.allow_resources_by_project_type.get(
+                                        _c_proj, {}
+                                    ).get("service-account", [])
+                                    if _c_stype == "service-account":
+                                        _cand = [r for r in _cand if str(r.get("resource_name") or "") == _c_scope]
+                                    for _r in _cand:
+                                        if _resource_metadata_filter_passes(
+                                            _r,
+                                            _ps_data,
+                                            project_oslogin_by_project_id=scope_resource_indexes.project_oslogin_by_project_id,
+                                            add_context=add_context,
+                                        ):
+                                            _gid_has_valid = True
+                                            break
+                                    if _gid_has_valid:
+                                        break
+                                if not _gid_has_valid:
+                                    _prereq_sa_ok = False
+                                    break
+                            if not _prereq_sa_ok:
+                                complete_chain = False
+                                current_source_node_ids = set()
+                                break
                         next_source_node_ids = set(current_source_node_ids)
                         hop_edge_seen = bool(next_source_node_ids)
                     else:

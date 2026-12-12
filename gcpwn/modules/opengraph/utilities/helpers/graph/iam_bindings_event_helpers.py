@@ -68,6 +68,7 @@ def collect_rule_events(
         _ev_combo_hop = rule.get("combo_hop") or {}
         _ev_targets_from_permissions = set(rule.get("targets_from_permissions") or ())
         _ev_target_requires_permissions = set(rule.get("target_requires_permissions") or ())
+        _ev_service_agent_requirements = list(rule.get("service_agent_requirements") or [])
         _ev_status = str(rule.get("status") or "").strip()
         _ev_scope_only = bool(rule.get("scope_only", False))
 
@@ -142,6 +143,7 @@ def collect_rule_events(
                         "combo_hop": _ev_combo_hop,
                         "targets_from_permissions": _ev_targets_from_permissions,
                         "target_requires_permissions": _ev_target_requires_permissions,
+                        "service_agent_requirements": _ev_service_agent_requirements,
                         "status": _ev_status,
                         "scope_only": _ev_scope_only,
                         "privilege_escalation": True,

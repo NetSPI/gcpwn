@@ -1156,7 +1156,9 @@ def _parse_args(user_args):
         metavar="TOKENS",
         help=(
             "Enable edge pre-condition checks (off by default). Accepts comma-separated tokens: "
-            "all (enable all checks), resource-metadata (resource_metadata_require node flags), "
+            "all (enable all checks), "
+            "resource-metadata (mechanical resource requirements: has_workload_pool for WIF token exchange), "
+            "prereq-sa (SA capability prerequisites: is_cf_build_capable, is_cf_v2_build_capable, is_im_sa_capable), "
             "target-perms (target_requires_permissions SA checks), "
             "service-agent (service_agent_requirements checks). "
             "Bare --add-context is equivalent to --add-context all."

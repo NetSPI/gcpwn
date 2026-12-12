@@ -1,0 +1,39 @@
+{
+  "_note": "Fixture for --add-context prereq-sa tests (CF V1 build_capable). Obfuscated from a live enumeration. The test verifies that CREATE_AND_INVOKE_CLOUDFUNCTION_V1_AS_SA is filtered when the only available build SA is not build-capable.",
+  "abstract_tree_hierarchy": [
+    {"name": "organizations/111111111111", "type": "organization", "display_name": "example-org", "project_id": "", "parent": ""},
+    {"name": "projects/test-project-1", "type": "project", "display_name": "test-project-1", "project_id": "test-project-1", "parent": "organizations/111111111111"}
+  ],
+  "iam_allow_policies": [
+    {
+      "project_id": "test-project-1",
+      "resource_type": "project",
+      "resource_name": "projects/test-project-1",
+      "_note": "attacker: roles/cloudfunctions.developer (create+call); build-plain: roles/viewer (not build-capable)",
+      "policy": "{\"bindings\":[{\"role\":\"roles/cloudfunctions.developer\",\"members\":[\"serviceAccount:attacker@test-project-1.iam.gserviceaccount.com\"]},{\"role\":\"roles/viewer\",\"members\":[\"serviceAccount:build-plain@test-project-1.iam.gserviceaccount.com\"]}]}"
+    },
+    {
+      "project_id": "test-project-1",
+      "resource_type": "service-account",
+      "resource_name": "projects/test-project-1/serviceAccounts/build-plain@test-project-1.iam.gserviceaccount.com",
+      "_note": "attacker has actAs on the non-capable build SA — the prereq-sa check should drop this path",
+      "policy": "{\"bindings\":[{\"role\":\"roles/iam.serviceAccountUser\",\"members\":[\"serviceAccount:attacker@test-project-1.iam.gserviceaccount.com\"]}]}"
+    },
+    {
+      "project_id": "test-project-1",
+      "resource_type": "service-account",
+      "resource_name": "projects/test-project-1/serviceAccounts/target-sa@test-project-1.iam.gserviceaccount.com",
+      "_note": "attacker has actAs on the target SA (the act_as leg of the combo)",
+      "policy": "{\"bindings\":[{\"role\":\"roles/iam.serviceAccountUser\",\"members\":[\"serviceAccount:attacker@test-project-1.iam.gserviceaccount.com\"]}]}"
+    }
+  ],
+  "gke_clusters": [],
+  "gke_node_pools": [],
+  "iam_service_accounts": [],
+  "iam_roles": [],
+  "workspace_users": [],
+  "workspace_groups": [],
+  "workspace_group_memberships": [],
+  "workspace_admin_roles": [],
+  "workspace_role_assignments": []
+}

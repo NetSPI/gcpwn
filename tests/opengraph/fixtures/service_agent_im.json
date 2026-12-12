@@ -1,0 +1,40 @@
+{
+  "_note": "Fixture for --add-context service-agent tests (Infra Manager non-auto-granted service agent). Obfuscated from a live enumeration. The IM service agent (gcp-sa-config) must be manually granted actAs on the target SA before deployment. With service-agent token, edges only fire for target SAs where enum_iam confirmed the IM service agent binding.",
+  "_context": "Unlike Cloud Tasks / App Engine (auto_granted=true, always passes), the IM service agent is auto_granted=false and requires an explicit grant on each target SA. Project number 111111111111 maps to service agent service-111111111111@gcp-sa-config.iam.gserviceaccount.com.",
+  "abstract_tree_hierarchy": [
+    {"name": "organizations/111111111111", "type": "organization", "display_name": "example-org", "project_id": "", "parent": ""},
+    {"name": "projects/test-project-1", "type": "project", "display_name": "test-project-1", "project_id": "test-project-1", "parent": "organizations/111111111111"}
+  ],
+  "iam_allow_policies": [
+    {
+      "project_id": "test-project-1",
+      "resource_type": "project",
+      "resource_name": "projects/test-project-1",
+      "_note": "attacker: roles/config.admin (config.deployments.create)",
+      "policy": "{\"bindings\":[{\"role\":\"roles/config.admin\",\"members\":[\"serviceAccount:attacker@test-project-1.iam.gserviceaccount.com\"]}]}"
+    },
+    {
+      "project_id": "test-project-1",
+      "resource_type": "service-account",
+      "resource_name": "projects/test-project-1/serviceAccounts/im-target@test-project-1.iam.gserviceaccount.com",
+      "_note": "attacker has actAs on im-target; IM service agent also has actAs (serviceAccountUser) on im-target — passes both prereq-sa (is_im_sa_capable) and service-agent checks",
+      "policy": "{\"bindings\":[{\"role\":\"roles/iam.serviceAccountUser\",\"members\":[\"serviceAccount:attacker@test-project-1.iam.gserviceaccount.com\",\"serviceAccount:service-111111111111@gcp-sa-config.iam.gserviceaccount.com\"]}]}"
+    },
+    {
+      "project_id": "test-project-1",
+      "resource_type": "service-account",
+      "resource_name": "projects/test-project-1/serviceAccounts/im-plain@test-project-1.iam.gserviceaccount.com",
+      "_note": "attacker has actAs on im-plain; IM service agent does NOT have actAs here — should be filtered with service-agent or prereq-sa token",
+      "policy": "{\"bindings\":[{\"role\":\"roles/iam.serviceAccountUser\",\"members\":[\"serviceAccount:attacker@test-project-1.iam.gserviceaccount.com\"]}]}"
+    }
+  ],
+  "gke_clusters": [],
+  "gke_node_pools": [],
+  "iam_service_accounts": [],
+  "iam_roles": [],
+  "workspace_users": [],
+  "workspace_groups": [],
+  "workspace_group_memberships": [],
+  "workspace_admin_roles": [],
+  "workspace_role_assignments": []
+}
