@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from gcpwn.core.resource import GcpListResource
-from gcpwn.core.utils.module_helpers import extract_path_segment, resolve_regions_args
+from gcpwn.core.utils.module_helpers import extract_path_segment, wildcard_resolver_for
 
 
 def _data_fusion():
@@ -16,7 +16,8 @@ def _data_fusion():
     return data_fusion_v1
 
 
-resolve_locations = resolve_regions_args
+# Tier 1: locations/- confirmed supported (live-tested)
+resolve_locations = wildcard_resolver_for("datafusion", ("datafusion", "v1"))
 
 
 class DataFusionInstancesResource(GcpListResource):

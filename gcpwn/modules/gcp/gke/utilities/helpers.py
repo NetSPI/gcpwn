@@ -6,13 +6,14 @@ from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
     extract_path_tail,
     extract_project_id_from_resource,
-    resolve_regions_args,
+    wildcard_resolver_for,
 )
 from gcpwn.core.utils.persistence import save_to_table
 from gcpwn.core.utils.serialization import resource_to_dict
 
 
-resolve_regions = resolve_regions_args
+# Tier 1: locations/- confirmed supported (live-tested)
+resolve_regions = wildcard_resolver_for("gke", ("container", "v1"))
 
 
 def _container_client(session):

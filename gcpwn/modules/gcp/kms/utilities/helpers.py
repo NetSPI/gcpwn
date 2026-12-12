@@ -2,12 +2,18 @@ from __future__ import annotations
 
 from typing import Any
 
+from google.cloud import kms_v1
+
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.iam_permissions import permissions_with_prefixes
-from gcpwn.core.utils.module_helpers import region_resolver_for
+from gcpwn.core.utils.module_helpers import gapic_list_locations, region_resolver_for
 
 
-resolve_regions = region_resolver_for("kms", ("cloudkms", "v1"))
+# Tier 2→3: native GAPIC list_locations (confirmed); falls back to static list
+resolve_regions = region_resolver_for(
+    "kms",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(kms_v1.KeyManagementServiceClient, creds, pid),
+)
 
 
 def _kms_test_iam(resource: str) -> tuple[str, ...]:

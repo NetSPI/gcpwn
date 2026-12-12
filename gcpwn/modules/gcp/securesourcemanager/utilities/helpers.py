@@ -7,12 +7,13 @@ from gcpwn.core.utils.iam_permissions import call_test_iam_permissions, permissi
 from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
     extract_project_id_from_resource,
-    resolve_regions_args,
+    wildcard_resolver_for,
 )
 from gcpwn.core.utils.action_recording import record_permissions
 
 
-resolve_locations = resolve_regions_args
+# Tier 1: locations/- confirmed supported (live-tested)
+resolve_locations = wildcard_resolver_for("securesourcemanager", ("securesourcemanager", "v1"))
 
 
 class SSMInstancesResource(GcpListResource):

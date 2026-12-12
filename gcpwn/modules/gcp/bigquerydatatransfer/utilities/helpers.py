@@ -8,11 +8,19 @@ from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
     extract_path_tail,
-    resolve_regions_args,
+    gapic_list_locations,
+    wildcard_resolver_for,
 )
 
 
-resolve_locations = resolve_regions_args
+# Tier 1: locations/- confirmed supported (live-tested)
+# Tier 2 fallback: native GAPIC list_locations (confirmed)
+resolve_locations = wildcard_resolver_for(
+    "bigquerydatatransfer",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(
+        bigquery_datatransfer_v1.DataTransferServiceClient, creds, pid
+    ),
+)
 
 
 class BigQueryDataTransferConfigsResource(GcpListResource):

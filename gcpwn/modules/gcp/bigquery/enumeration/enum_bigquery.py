@@ -15,7 +15,7 @@ from gcpwn.modules.gcp.bigquery.utilities.helpers import (
 COMPONENTS = [
     Component("datasets", BigQueryDatasetsResource, "BigQuery Datasets", "Datasets",
               help_text="Enumerate BigQuery datasets", scope=PROJECT, primary_sort_key="full_dataset_id",
-              supports_iam=False, manual_id_arg="dataset_ids",
+              manual_id_arg="dataset_ids",
               manual_help="Dataset IDs as `project.dataset`."),
     Component("tables", BigQueryTablesResource, "BigQuery Tables", "Tables",
               help_text="Enumerate BigQuery tables (per dataset)", scope=NESTED, parent_key="datasets",

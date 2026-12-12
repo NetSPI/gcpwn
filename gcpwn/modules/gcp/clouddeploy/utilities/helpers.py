@@ -13,12 +13,18 @@ from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.iam_permissions import permissions_with_prefixes
 from gcpwn.core.utils.module_helpers import (
     extract_path_tail,
-    region_resolver_for,
+    gapic_list_locations,
+    wildcard_resolver_for,
 )
 from gcpwn.core.utils.service_runtime import DownloadBudget
 
 
-resolve_locations = region_resolver_for("clouddeploy", ("clouddeploy", "v1"))
+# Tier 1: locations/- confirmed supported (live-tested)
+# Tier 2 fallback: native GAPIC list_locations (confirmed)
+resolve_locations = wildcard_resolver_for(
+    "clouddeploy",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(deploy_v1.CloudDeployClient, creds, pid),
+)
 
 
 # The five oneof members of Target.deployment_target, in declaration order. Whichever

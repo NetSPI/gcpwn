@@ -111,7 +111,10 @@ def _decode_python_list(blob: Any) -> list[str]:
     text = str(blob or "").strip()
     if not text:
         return []
-    return list(ast.literal_eval(text))
+    try:
+        return list(ast.literal_eval(text))
+    except (ValueError, SyntaxError):
+        return []
 
 
 def _encode_python_list(values: Iterable[str]) -> str:

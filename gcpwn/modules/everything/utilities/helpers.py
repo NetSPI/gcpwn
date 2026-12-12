@@ -49,6 +49,18 @@ try:
     from google.cloud import iam_v3  # type: ignore
 except Exception:  # pragma: no cover
     iam_v3 = None  # type: ignore
+try:
+    from google.cloud import spanner_admin_instance_v1 as spanner_instance_admin  # type: ignore
+    from google.cloud import spanner_admin_database_v1 as spanner_database_admin  # type: ignore
+except Exception:  # pragma: no cover
+    spanner_instance_admin = None  # type: ignore
+    spanner_database_admin = None  # type: ignore
+try:
+    from google.cloud.bigtable_admin_v2.services.bigtable_instance_admin import BigtableInstanceAdminClient as _BigtableInstanceAdminClient  # type: ignore
+    from google.cloud.bigtable_admin_v2.overlay.services.bigtable_table_admin import BigtableTableAdminClient as _BigtableTableAdminClient  # type: ignore
+except Exception:  # pragma: no cover
+    _BigtableInstanceAdminClient = None  # type: ignore
+    _BigtableTableAdminClient = None  # type: ignore
 
 from google.iam.v1 import iam_policy_pb2, policy_pb2
 from google.protobuf.field_mask_pb2 import FieldMask
@@ -69,7 +81,7 @@ from gcpwn.core.utils.module_helpers import (
 from gcpwn.core.utils.action_recording import record_permissions
 from gcpwn.core.utils.persistence import save_to_table
 from gcpwn.core.utils.serialization import resource_to_dict
-from gcpwn.core.utils.service_runtime import build_discovery_service, is_api_disabled_error, rest_call
+from gcpwn.core.utils.service_runtime import build_discovery_service, get_bearer_token, is_api_disabled_error, rest_call
 
 
 
@@ -157,9 +169,9 @@ def generate_summary_of_roles_or_vulns(
 
                     
                 filtered_inherited_roles = [
-                    {'ancestor': item['ancestor'], 'roles': item['roles'] - all_direct_roles}
+                    {'ancestor': item['ancestor'], 'roles': set(item['roles']) - set(all_direct_roles)}
                     for item in all_inherited_roles
-                    if item['roles'] - all_direct_roles
+                    if set(item['roles']) - set(all_direct_roles)
                 ]
             
                 for item in filtered_inherited_roles:
@@ -863,6 +875,29 @@ class IAMPolicyBindingsResource:
                 if tasks_v2 is not None
                 else None
             ),
+            "compute_disks": compute_v1.DisksClient(credentials=session.credentials),
+            "compute_images": compute_v1.ImagesClient(credentials=session.credentials),
+            "compute_snapshots": compute_v1.SnapshotsClient(credentials=session.credentials),
+            "spanner_instance": (
+                self._safe_client(lambda: spanner_instance_admin.InstanceAdminClient(credentials=session.credentials))
+                if spanner_instance_admin is not None
+                else None
+            ),
+            "spanner_database": (
+                self._safe_client(lambda: spanner_database_admin.DatabaseAdminClient(credentials=session.credentials))
+                if spanner_database_admin is not None
+                else None
+            ),
+            "bigtable_instance": (
+                self._safe_client(lambda: _BigtableInstanceAdminClient(credentials=session.credentials))
+                if _BigtableInstanceAdminClient is not None
+                else None
+            ),
+            "bigtable_table": (
+                self._safe_client(lambda: _BigtableTableAdminClient(credentials=session.credentials))
+                if _BigtableTableAdminClient is not None
+                else None
+            ),
         }
         self.storage_client = storage.Client(credentials=session.credentials, project=session.project_id)
         self.bigquery_client = self._safe_client(
@@ -1270,6 +1305,138 @@ class IAMPolicyBindingsResource:
             )
             return None
 
+    def _compute_disk_get_iam_policy(self, project_id: str, disk_name: str, zone: str, debug: bool = False):
+        if debug:
+            print(f"[DEBUG] Getting IAM bindings for disk {disk_name} ...")
+        normalized_project_id = str(project_id or "").strip()
+        client = self.clients.get("compute_disks")
+        try:
+            request = compute_v1.GetIamPolicyDiskRequest(
+                project=normalized_project_id,
+                resource=disk_name,
+                zone=zone,
+            )
+            return client.get_iam_policy(request=request)
+        except NotFound:
+            UtilityTools.print_404_resource(f"projects/{normalized_project_id}/zones/{zone}/disks/{disk_name}")
+            return None
+        except Forbidden as exc:
+            text = str(exc)
+            if is_api_disabled_error(text):
+                UtilityTools.print_403_api_disabled("Compute Engine", normalized_project_id)
+                return "Not Enabled"
+            UtilityTools.print_403_api_denied(
+                "compute.disks.getIamPolicy",
+                resource_name=f"projects/{normalized_project_id}/zones/{zone}/disks/{disk_name}",
+                project_id=normalized_project_id,
+            )
+            return None
+        except Exception as exc:
+            UtilityTools.print_500(
+                f"projects/{normalized_project_id}/zones/{zone}/disks/{disk_name}",
+                "compute.disks.getIamPolicy",
+                exc,
+            )
+            return None
+
+    def _compute_image_get_iam_policy(self, project_id: str, image_name: str, debug: bool = False):
+        if debug:
+            print(f"[DEBUG] Getting IAM bindings for image {image_name} ...")
+        normalized_project_id = str(project_id or "").strip()
+        client = self.clients.get("compute_images")
+        try:
+            request = compute_v1.GetIamPolicyImageRequest(
+                project=normalized_project_id,
+                resource=image_name,
+            )
+            return client.get_iam_policy(request=request)
+        except NotFound:
+            UtilityTools.print_404_resource(f"projects/{normalized_project_id}/global/images/{image_name}")
+            return None
+        except Forbidden as exc:
+            text = str(exc)
+            if is_api_disabled_error(text):
+                UtilityTools.print_403_api_disabled("Compute Engine", normalized_project_id)
+                return "Not Enabled"
+            UtilityTools.print_403_api_denied(
+                "compute.images.getIamPolicy",
+                resource_name=f"projects/{normalized_project_id}/global/images/{image_name}",
+                project_id=normalized_project_id,
+            )
+            return None
+        except Exception as exc:
+            UtilityTools.print_500(
+                f"projects/{normalized_project_id}/global/images/{image_name}",
+                "compute.images.getIamPolicy",
+                exc,
+            )
+            return None
+
+    def _compute_snapshot_get_iam_policy(self, project_id: str, snapshot_name: str, debug: bool = False):
+        if debug:
+            print(f"[DEBUG] Getting IAM bindings for snapshot {snapshot_name} ...")
+        normalized_project_id = str(project_id or "").strip()
+        client = self.clients.get("compute_snapshots")
+        try:
+            request = compute_v1.GetIamPolicySnapshotRequest(
+                project=normalized_project_id,
+                resource=snapshot_name,
+            )
+            return client.get_iam_policy(request=request)
+        except NotFound:
+            UtilityTools.print_404_resource(f"projects/{normalized_project_id}/global/snapshots/{snapshot_name}")
+            return None
+        except Forbidden as exc:
+            text = str(exc)
+            if is_api_disabled_error(text):
+                UtilityTools.print_403_api_disabled("Compute Engine", normalized_project_id)
+                return "Not Enabled"
+            UtilityTools.print_403_api_denied(
+                "compute.snapshots.getIamPolicy",
+                resource_name=f"projects/{normalized_project_id}/global/snapshots/{snapshot_name}",
+                project_id=normalized_project_id,
+            )
+            return None
+        except Exception as exc:
+            UtilityTools.print_500(
+                f"projects/{normalized_project_id}/global/snapshots/{snapshot_name}",
+                "compute.snapshots.getIamPolicy",
+                exc,
+            )
+            return None
+
+    def _rest_get_iam_policy_apigateway(self, resource_name: str, *, api_name: str, project_id: str, debug: bool = False):
+        """Call getIamPolicy on an API Gateway resource via REST (SDK has no IAM methods).
+
+        resource_name must be the full resource path, e.g.
+        ``projects/P/locations/L/gateways/G``.
+        """
+        normalized_resource = str(resource_name or "").strip()
+        normalized_project_id = str(project_id or "").strip()
+        if not normalized_resource:
+            return None
+        if debug:
+            print(f"[DEBUG] Getting IAM bindings for API Gateway resource {normalized_resource} ...")
+        token = get_bearer_token(self.session)
+        if not token:
+            return None
+        url = f"https://apigateway.googleapis.com/v1/{normalized_resource}:getIamPolicy"
+        status, body = rest_call("GET", url, token=token)
+        if status == 200:
+            return body
+        if status == 404:
+            UtilityTools.print_404_resource(normalized_resource)
+            return None
+        if status == 403:
+            msg = str(body.get("error", {}).get("message", ""))
+            if is_api_disabled_error(msg):
+                UtilityTools.print_403_api_disabled("API Gateway", normalized_project_id)
+                return "Not Enabled"
+            UtilityTools.print_403_api_denied(api_name, resource_name=normalized_resource, project_id=normalized_project_id)
+            return None
+        UtilityTools.print_500(normalized_resource, api_name, f"HTTP {status}: {body.get('error', {}).get('message', body.get('_raw', ''))}")
+        return None
+
     def _resource_id_to_project_id(self, resource_name: str) -> str:
         fallback = str(getattr(self.session, "project_id", "") or "").strip()
         return extract_project_id_from_resource(resource_name, fallback_project=fallback)
@@ -1386,6 +1553,20 @@ class IAMPolicyBindingsResource:
             return self._get_discovery_client("servicedirectory", "v1").projects().locations().namespaces().services()
         if token == "cloudtasks_queue":
             return self._get_discovery_client("cloudtasks", "v2").projects().locations().queues()
+        if token == "eventarc_trigger":
+            return self._get_discovery_client("eventarc", "v1").projects().locations().triggers()
+        if token == "clouddeploy_pipeline":
+            return self._get_discovery_client("clouddeploy", "v1").projects().locations().deliveryPipelines()
+        if token == "clouddeploy_target":
+            return self._get_discovery_client("clouddeploy", "v1").projects().locations().targets()
+        if token == "dataform_repository":
+            return self._get_discovery_client("dataform", "v1").projects().locations().repositories()
+        if token == "dataform_workspace":
+            return self._get_discovery_client("dataform", "v1").projects().locations().repositories().workspaces()
+        if token == "workstations_config":
+            return self._get_discovery_client("workstations", "v1").projects().locations().workstationClusters().workstationConfigs()
+        if token == "workstations_workstation":
+            return self._get_discovery_client("workstations", "v1").projects().locations().workstationClusters().workstationConfigs().workstations()
         return None
 
     @staticmethod
@@ -1746,6 +1927,9 @@ class IAMPolicyBindingsResource:
             "bigquery_datasets": _load("bigquery", "bigquery_datasets", columns=["full_dataset_id", "dataset_id", "project_id"]),
             "functions": _load("functions", "cloudfunctions_functions", columns=["name", "project_id", "environment"]),
             "instances": _load("compute", "cloudcompute_instances", columns=["name", "zone", "project_id", "id"]),
+            "compute_disks": _load("compute", "cloudcompute_disks", columns=["name", "zone", "project_id"]),
+            "compute_images": _load("compute", "cloudcompute_images", columns=["name", "project_id"]),
+            "compute_snapshots": _load("compute", "cloudcompute_snapshots", columns=["name", "project_id"]),
             "service_accounts": _load("service_accounts", "iam_service_accounts", columns=["name", "email", "project_id", "unique_id", "type"]),
             "secrets": _load("secrets", "secretsmanager_secrets", columns=["name", "project_id"]),
             "cloudrun_services": _load("cloudrun", "cloudrun_services", columns=["name", "project_id"]),
@@ -1760,6 +1944,20 @@ class IAMPolicyBindingsResource:
             "pubsub_schemas": _load("pubsub", "pubsub_schemas", columns=["name", "project_id"]),
             "servicedirectory_namespaces": _load("servicedirectory", "servicedirectory_namespaces", columns=["name", "project_id"]),
             "servicedirectory_services": _load("servicedirectory", "servicedirectory_services", columns=["name", "project_id"]),
+            "apigateway_gateways": _load("apigateway", "apigateway_gateways", columns=["name", "project_id"]),
+            "apigateway_apis": _load("apigateway", "apigateway_apis", columns=["name", "project_id"]),
+            "apigateway_api_configs": _load("apigateway", "apigateway_api_configs", columns=["name", "project_id"]),
+            "spanner_instances": _load("spanner", "spanner_instances", columns=["name", "project_id"]),
+            "spanner_databases": _load("spanner", "spanner_databases", columns=["name", "project_id"]),
+            "bigtable_instances": _load("bigtable", "bigtable_instances", columns=["name", "project_id"]),
+            "bigtable_tables": _load("bigtable", "bigtable_tables", columns=["name", "project_id"]),
+            "eventarc_triggers": _load("eventarc", "eventarc_triggers", columns=["name", "project_id"]),
+            "clouddeploy_pipelines": _load("clouddeploy", "clouddeploy_delivery_pipelines", columns=["name", "project_id"]),
+            "clouddeploy_targets": _load("clouddeploy", "clouddeploy_targets", columns=["name", "project_id"]),
+            "dataform_repositories": _load("dataform", "dataform_repositories", columns=["name", "project_id"]),
+            "dataform_workspaces": _load("dataform", "dataform_workspaces", columns=["name", "project_id"]),
+            "workstations_configs": _load("workstations", "workstations_configs", columns=["name", "project_id"]),
+            "workstations_workstations": _load("workstations", "workstations_workstations", columns=["name", "project_id"]),
         }
 
         total_cached_resources = sum(len(rows or []) for rows in resources.values())
@@ -2098,6 +2296,87 @@ class IAMPolicyBindingsResource:
                             debug=getattr(self.session, "debug", False),
                         ),
                     },
+                    {
+                        "service_key": "compute",
+                        "stats_key": "compute_disks",
+                        "label": "Compute disk IAM policies",
+                        "resource_key": "compute_disks",
+                        "permission": "compute.disks.getIamPolicy",
+                        "action_group": "disks",
+                        "policy_type": "computedisk",
+                        "context_builder": lambda row: (
+                            lambda name, zone, project_id: {
+                                "resource_name": name,
+                                "project_id": project_id,
+                                "zone": zone,
+                                "capture_name": f"projects/{project_id}/zones/{zone}/disks/{name}",
+                            }
+                            if name and zone and project_id
+                            else {}
+                        )(
+                            str(row.get("name") or "").strip(),
+                            extract_path_tail(str(row.get("zone") or ""), default=str(row.get("zone") or "")),
+                            str(row.get("project_id") or "").strip(),
+                        ),
+                        "policy_fetcher": lambda context, project_id: self._compute_disk_get_iam_policy(
+                            project_id,
+                            str(context.get("resource_name") or ""),
+                            str(context.get("zone") or ""),
+                            debug=getattr(self.session, "debug", False),
+                        ),
+                    },
+                    {
+                        "service_key": "compute",
+                        "stats_key": "compute_images",
+                        "label": "Compute image IAM policies",
+                        "resource_key": "compute_images",
+                        "permission": "compute.images.getIamPolicy",
+                        "action_group": "images",
+                        "policy_type": "computeimage",
+                        "context_builder": lambda row: (
+                            lambda name, project_id: {
+                                "resource_name": name,
+                                "project_id": project_id,
+                                "capture_name": f"projects/{project_id}/global/images/{name}",
+                            }
+                            if name and project_id
+                            else {}
+                        )(
+                            str(row.get("name") or "").strip(),
+                            str(row.get("project_id") or "").strip(),
+                        ),
+                        "policy_fetcher": lambda context, project_id: self._compute_image_get_iam_policy(
+                            project_id,
+                            str(context.get("resource_name") or ""),
+                            debug=getattr(self.session, "debug", False),
+                        ),
+                    },
+                    {
+                        "service_key": "compute",
+                        "stats_key": "compute_snapshots",
+                        "label": "Compute snapshot IAM policies",
+                        "resource_key": "compute_snapshots",
+                        "permission": "compute.snapshots.getIamPolicy",
+                        "action_group": "snapshots",
+                        "policy_type": "computesnapshot",
+                        "context_builder": lambda row: (
+                            lambda name, project_id: {
+                                "resource_name": name,
+                                "project_id": project_id,
+                                "capture_name": f"projects/{project_id}/global/snapshots/{name}",
+                            }
+                            if name and project_id
+                            else {}
+                        )(
+                            str(row.get("name") or "").strip(),
+                            str(row.get("project_id") or "").strip(),
+                        ),
+                        "policy_fetcher": lambda context, project_id: self._compute_snapshot_get_iam_policy(
+                            project_id,
+                            str(context.get("resource_name") or ""),
+                            debug=getattr(self.session, "debug", False),
+                        ),
+                    },
                 ],
             ),
             (
@@ -2158,6 +2437,92 @@ class IAMPolicyBindingsResource:
                     },
                 ],
             ),
+            (
+                "apigateway_actions_allowed",
+                [
+                    {
+                        "service_key": "apigateway",
+                        "stats_key": "apigateway_gateways",
+                        "label": "API Gateway gateway IAM policies",
+                        "resource_key": "apigateway_gateways",
+                        "permission": "apigateway.gateways.getIamPolicy",
+                        "action_group": "gateways",
+                        "policy_type": "apigatewaygateway",
+                        "context_builder": lambda row: (
+                            lambda name, project_id: {
+                                "resource_name": name,
+                                "project_id": project_id,
+                                "action_label": extract_path_tail(name, default=name) if name else "",
+                            }
+                            if name and project_id
+                            else {}
+                        )(
+                            str(row.get("name") or "").strip(),
+                            str(row.get("project_id") or "").strip(),
+                        ),
+                        "policy_fetcher": lambda context, project_id: self._rest_get_iam_policy_apigateway(
+                            str(context.get("resource_name") or ""),
+                            api_name="apigateway.gateways.getIamPolicy",
+                            project_id=project_id,
+                            debug=getattr(self.session, "debug", False),
+                        ),
+                    },
+                    {
+                        "service_key": "apigateway",
+                        "stats_key": "apigateway_apis",
+                        "label": "API Gateway API IAM policies",
+                        "resource_key": "apigateway_apis",
+                        "permission": "apigateway.apis.getIamPolicy",
+                        "action_group": "apis",
+                        "policy_type": "apigatewayapi",
+                        "context_builder": lambda row: (
+                            lambda name, project_id: {
+                                "resource_name": name,
+                                "project_id": project_id,
+                                "action_label": extract_path_tail(name, default=name) if name else "",
+                            }
+                            if name and project_id
+                            else {}
+                        )(
+                            str(row.get("name") or "").strip(),
+                            str(row.get("project_id") or "").strip(),
+                        ),
+                        "policy_fetcher": lambda context, project_id: self._rest_get_iam_policy_apigateway(
+                            str(context.get("resource_name") or ""),
+                            api_name="apigateway.apis.getIamPolicy",
+                            project_id=project_id,
+                            debug=getattr(self.session, "debug", False),
+                        ),
+                    },
+                    {
+                        "service_key": "apigateway",
+                        "stats_key": "apigateway_api_configs",
+                        "label": "API Gateway API config IAM policies",
+                        "resource_key": "apigateway_api_configs",
+                        "permission": "apigateway.apiconfigs.getIamPolicy",
+                        "action_group": "apiconfigs",
+                        "policy_type": "apigatewayapiconfig",
+                        "context_builder": lambda row: (
+                            lambda name, project_id: {
+                                "resource_name": name,
+                                "project_id": project_id,
+                                "action_label": extract_path_tail(name, default=name) if name else "",
+                            }
+                            if name and project_id
+                            else {}
+                        )(
+                            str(row.get("name") or "").strip(),
+                            str(row.get("project_id") or "").strip(),
+                        ),
+                        "policy_fetcher": lambda context, project_id: self._rest_get_iam_policy_apigateway(
+                            str(context.get("resource_name") or ""),
+                            api_name="apigateway.apiconfigs.getIamPolicy",
+                            project_id=project_id,
+                            debug=getattr(self.session, "debug", False),
+                        ),
+                    },
+                ],
+            ),
         ):
             actions = defaultdict(lambda: defaultdict(lambda: defaultdict(set)))
             _enumerate_resource_specs(specs=specs, actions=actions)
@@ -2211,6 +2576,53 @@ class IAMPolicyBindingsResource:
                 [
                     _discovery_spec("servicedirectory", "servicedirectory_namespaces", "Service Directory namespaces IAM policies", "servicedirectory_namespaces", "servicedirectory_namespace", "servicedirectory.namespaces.getIamPolicy", "Service Directory", "namespaces", "servicedirectorynamespace"),
                     _discovery_spec("servicedirectory", "servicedirectory_services", "Service Directory services IAM policies", "servicedirectory_services", "servicedirectory_service", "servicedirectory.services.getIamPolicy", "Service Directory", "services", "servicedirectoryservice"),
+                ],
+            ),
+            (
+                "spanner_actions_allowed",
+                _enumerate_sdk_specs,
+                [
+                    _sdk_spec("spanner", "spanner_instance", "spanner_instances", "Cloud Spanner instance IAM policies", "spanner_instances", "spanner.instances.getIamPolicy", "Cloud Spanner", "instances", "spannerinstance"),
+                    _sdk_spec("spanner", "spanner_database", "spanner_databases", "Cloud Spanner database IAM policies", "spanner_databases", "spanner.databases.getIamPolicy", "Cloud Spanner", "databases", "spannerdatabase"),
+                ],
+            ),
+            (
+                "bigtable_actions_allowed",
+                _enumerate_sdk_specs,
+                [
+                    _sdk_spec("bigtable", "bigtable_instance", "bigtable_instances", "Cloud Bigtable instance IAM policies", "bigtable_instances", "bigtable.instances.getIamPolicy", "Cloud Bigtable", "instances", "bigtableinstance"),
+                    _sdk_spec("bigtable", "bigtable_table", "bigtable_tables", "Cloud Bigtable table IAM policies", "bigtable_tables", "bigtable.tables.getIamPolicy", "Cloud Bigtable", "tables", "bigtabletable"),
+                ],
+            ),
+            (
+                "eventarc_actions_allowed",
+                _enumerate_discovery_specs,
+                [
+                    _discovery_spec("eventarc", "eventarc_triggers", "Eventarc trigger IAM policies", "eventarc_triggers", "eventarc_trigger", "eventarc.triggers.getIamPolicy", "Eventarc", "triggers", "eventarctrigger"),
+                ],
+            ),
+            (
+                "clouddeploy_actions_allowed",
+                _enumerate_discovery_specs,
+                [
+                    _discovery_spec("clouddeploy", "clouddeploy_pipelines", "Cloud Deploy delivery pipeline IAM policies", "clouddeploy_pipelines", "clouddeploy_pipeline", "clouddeploy.deliveryPipelines.getIamPolicy", "Cloud Deploy", "pipelines", "clouddeploypipeline"),
+                    _discovery_spec("clouddeploy", "clouddeploy_targets", "Cloud Deploy target IAM policies", "clouddeploy_targets", "clouddeploy_target", "clouddeploy.targets.getIamPolicy", "Cloud Deploy", "targets", "clouddeploytarget"),
+                ],
+            ),
+            (
+                "dataform_actions_allowed",
+                _enumerate_discovery_specs,
+                [
+                    _discovery_spec("dataform", "dataform_repositories", "Dataform repository IAM policies", "dataform_repositories", "dataform_repository", "dataform.repositories.getIamPolicy", "Dataform", "repositories", "dataformrepository"),
+                    _discovery_spec("dataform", "dataform_workspaces", "Dataform workspace IAM policies", "dataform_workspaces", "dataform_workspace", "dataform.workspaces.getIamPolicy", "Dataform", "workspaces", "dataformworkspace"),
+                ],
+            ),
+            (
+                "workstations_actions_allowed",
+                _enumerate_discovery_specs,
+                [
+                    _discovery_spec("workstations", "workstations_configs", "Workstations config IAM policies", "workstations_configs", "workstations_config", "workstations.workstationConfigs.getIamPolicy", "Workstations", "configs", "workstationsconfig"),
+                    _discovery_spec("workstations", "workstations_workstations", "Workstations workstation IAM policies", "workstations_workstations", "workstations_workstation", "workstations.workstations.getIamPolicy", "Workstations", "workstations", "workstationsworkstation"),
                 ],
             ),
         ):
@@ -2529,6 +2941,48 @@ class IAMPolicyBindingsResource:
             "api_name_set": "cloudtasks.queues.setIamPolicy",
             "service_label": "Cloud Tasks",
             "resource_type": "queues",
+        },
+        "eventarc_trigger": {
+            "api_name_get": "eventarc.triggers.getIamPolicy",
+            "api_name_set": "eventarc.triggers.setIamPolicy",
+            "service_label": "Eventarc",
+            "resource_type": "triggers",
+        },
+        "clouddeploy_pipeline": {
+            "api_name_get": "clouddeploy.deliveryPipelines.getIamPolicy",
+            "api_name_set": "clouddeploy.deliveryPipelines.setIamPolicy",
+            "service_label": "Cloud Deploy",
+            "resource_type": "pipelines",
+        },
+        "clouddeploy_target": {
+            "api_name_get": "clouddeploy.targets.getIamPolicy",
+            "api_name_set": "clouddeploy.targets.setIamPolicy",
+            "service_label": "Cloud Deploy",
+            "resource_type": "targets",
+        },
+        "dataform_repository": {
+            "api_name_get": "dataform.repositories.getIamPolicy",
+            "api_name_set": "dataform.repositories.setIamPolicy",
+            "service_label": "Dataform",
+            "resource_type": "repositories",
+        },
+        "dataform_workspace": {
+            "api_name_get": "dataform.workspaces.getIamPolicy",
+            "api_name_set": "dataform.workspaces.setIamPolicy",
+            "service_label": "Dataform",
+            "resource_type": "workspaces",
+        },
+        "workstations_config": {
+            "api_name_get": "workstations.workstationConfigs.getIamPolicy",
+            "api_name_set": "workstations.workstationConfigs.setIamPolicy",
+            "service_label": "Workstations",
+            "resource_type": "configs",
+        },
+        "workstations_workstation": {
+            "api_name_get": "workstations.workstations.getIamPolicy",
+            "api_name_set": "workstations.workstations.setIamPolicy",
+            "service_label": "Workstations",
+            "resource_type": "workstations",
         },
     }
 

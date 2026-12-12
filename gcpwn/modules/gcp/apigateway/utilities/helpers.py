@@ -15,7 +15,7 @@ from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
     extract_path_tail,
     extract_project_id_from_resource,
-    region_resolver_for,
+    wildcard_resolver_for,
 )
 from gcpwn.core.utils.persistence import save_to_table
 from gcpwn.core.utils.serialization import resource_name_from_row, resource_to_dict
@@ -71,10 +71,8 @@ def _decode_file_contents(contents: Any) -> bytes:
     return str(contents or "").encode("utf-8")
 
 
-resolve_regions = region_resolver_for("apigateway", ("apigateway", "v1"))
-
-
-
+# Tier 1: locations/- confirmed supported (live-tested)
+resolve_regions = wildcard_resolver_for("apigateway", ("apigateway", "v1"))
 def _fetch_gateway_hostname(client, gateway_name: str) -> str:
     """Return the default_hostname of an existing gateway, or empty string on failure."""
     try:

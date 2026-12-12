@@ -586,7 +586,7 @@ class SessionUtility:
                 self.load_stored_creds(credname, tokeninfo_check = tokeninfo_check)
                 
         except Exception:
-            print("No default credentials were detected. If needed exit ths program and run 'gcloud auth login'")
+            print("[X] Failed to add OAuth2 credential.")
             print(traceback.format_exc())
 
     # https://google-auth.readthedocs.io/en/master/reference/google.oauth2.service_account.html
@@ -757,7 +757,7 @@ class SessionUtility:
         """
         new_projects = [
             row["project_id"]
-            for row in self.get_data("abstract_tree_hierarchy", columns=["project_id"], conditions='type="project"')
+            for row in self.get_data("abstract_tree_hierarchy", columns=["project_id"], where={"type": "project"})
             if row["project_id"] not in self.global_project_list
         ]
         if not new_projects:
@@ -1067,7 +1067,8 @@ class SessionUtility:
         return self.get_data(
             "abstract_tree_hierarchy",
             columns=["name"],
-            conditions='name != "Unknown" AND name != "Uknown"',
+            conditions='`name` != ? AND `name` != ?',
+            params=["Unknown", "Uknown"],
             where={"project_id": project_id},
         )
    

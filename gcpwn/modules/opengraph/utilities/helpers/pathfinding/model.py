@@ -32,7 +32,12 @@ from typing import Any, Iterable
 # JSON) so text analysis of a large graph needs far less RAM. Keep this a denylist of
 # verified-unused HEAVY values only; traversal/display keys (inherited, conditional,
 # condition_expr_raw, role_name, project_id, *scope*, permission_source_summary, …) are kept.
-_UNUSED_HEAVY_PROPS = frozenset({"rule_description", "example_command", "permissions"})
+_UNUSED_HEAVY_PROPS = frozenset({
+    "rule_description",
+    "example_gcpwn_command", "example_gcloud_command",
+    "example_curl_command", "example_curl_command_caveats",
+    "permissions",
+})
 
 # Binding nodes are intermediates collapsed at render time.
 BINDING_KINDS = frozenset({"GCPIamSimpleBinding", "GCPIamMultiBinding"})

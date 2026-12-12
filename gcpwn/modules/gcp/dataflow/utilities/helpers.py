@@ -14,12 +14,13 @@ from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
     extract_project_id_from_resource,
     region_resolver_for,
-    resolve_regions_args,
+    wildcard_resolver_for,
 )
 
 # ── Dataflow (GAPIC) ──────────────────────────────────────────────────────────
 
-resolve_locations = resolve_regions_args
+# Tier 1: locations/- confirmed supported (live-tested)
+resolve_locations = wildcard_resolver_for("dataflow")
 
 
 class DataflowJobsResource(GcpListResource):

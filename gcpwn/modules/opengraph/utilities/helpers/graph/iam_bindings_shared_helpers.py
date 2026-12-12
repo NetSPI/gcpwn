@@ -81,6 +81,12 @@ from gcpwn.modules.opengraph.utilities.helpers.graph.iam_permission_taxonomy imp
     _resource_types_for_permissions,
 )
 
+def _skip_prereq(add_context: "frozenset[str]", token: str) -> bool:
+    """Return True if the prereq check identified by `token` should be skipped.
+    Empty add_context (default) = skip all checks; 'all' or token present = enforce."""
+    return "all" not in add_context and token not in add_context
+
+
 _COLLAPSED_DANGEROUS_ROLE_EDGE_RULES: dict[str, dict[str, str]] = {
     "roles/owner": {
         "edge_type": "ROLE_OWNER",
@@ -455,7 +461,15 @@ def _normalized_rule(name: str, raw_rule: dict[str, Any]) -> dict[str, Any]:
     return {
         "name": normalized_rule_name,
         "description": str(raw_rule.get("description") or "").strip(),
-        "example_command": str(raw_rule.get("example_command") or "").strip(),
+        "example_gcpwn_command": str(raw_rule.get("example_gcpwn_command") or raw_rule.get("example_command") or "").strip(),
+        "example_gcloud_command": str(raw_rule.get("example_gcloud_command") or "").strip(),
+        "example_curl_command": str(raw_rule.get("example_curl_command") or "").strip(),
+        "example_curl_command_caveats": str(raw_rule.get("example_curl_command_caveats") or "").strip(),
+        "target_status_in": sorted({
+            s
+            for g in requires_groups
+            for s in ((g.get("target_selector") or {}).get("status_in") or [])
+        }),
         "edge_type": str(raw_rule.get("edge_type") or normalized_rule_name),
         "rule_variant_id": str(raw_rule.get("rule_variant_id") or "").strip(),
         "target_selector": selector,
@@ -483,6 +497,7 @@ def _normalized_rule(name: str, raw_rule: dict[str, Any]) -> dict[str, Any]:
         "via": str(raw_rule.get("via") or "").strip().lower(),
         "include_all_only": bool(raw_rule.get("include_all_only", False)),
         "target_requires_permissions": list(_list_or_empty(raw_rule.get("target_requires_permissions"))),
+        "service_agent_requirements": list(raw_rule.get("service_agent_requirements") or []),
         # Confidence tier (VALIDATED / CONFIRMED / PROPOSED); surfaced onto emitted edges so
         # attack-path output can rank live-validated edges above theoretical ones.
         "status": str(raw_rule.get("status") or "").strip().upper(),
@@ -628,7 +643,7 @@ def _desugar_multi_permission_rule(name: str, raw_rule: dict[str, Any]) -> dict[
         if key not in {"requires", "subject_groups", "act_as",
                        "edge", "subject_edge", "via", "subject_node", "target_edge"}
     }
-    # description and example_command are passed through from raw_rule above
+    # description and example_*_command fields are passed through from raw_rule above
     expanded.setdefault("multi_permission_type", "complex")
     expanded.setdefault("same_scope_required", False)
     # GCP enforces iam.disableCrossProjectServiceAccountUsage by default: Cloud Run/Build/
@@ -1472,6 +1487,10 @@ def _resource_metadata_filter_passes(
             rd = resource.get("resourcedata") or {}
             if bool(rd.get("has_node_sa")) != bool(required_value):
                 return False
+        elif key == "has_workload_pool":
+            rd = resource.get("resourcedata") or {}
+            if bool(rd.get("has_workload_pool")) != bool(required_value):
+                return False
         elif key == "has_active_execution":
             if bool(resource.get("has_active_execution")) != bool(required_value):
                 return False
@@ -1500,7 +1519,7 @@ def _target_candidates_for_entry(
     project_id_by_scope_name: dict[str, str],
     scope_ancestor_cache: dict[str, set[str]] | None = None,
     project_oslogin_by_project_id: dict[str, bool | None] | None = None,
-    ignore_prereqs: bool = False,
+    add_context: "frozenset[str]" = frozenset(),
 ) -> list[dict[str, str]]:
     mode = str(selector.get("mode") or "").strip().lower()
     if mode != "resource_types":
@@ -1537,14 +1556,16 @@ def _target_candidates_for_entry(
             continue
         if selected_statuses:
             status_token = str(resource.get("status") or resource.get("state") or "").strip().upper()
-            # Normalize GCP provider-specific status values to conceptual states
-            # GCP Compute Engine uses TERMINATED for stopped instances
+            # Normalize GCP provider-specific status values to conceptual states.
+            # GCP Compute Engine uses TERMINATED for stopped instances.
+            # Check both the original API value and its normalized form so rules can use
+            # either "TERMINATED" (the GCP API value) or "STOPPED" (the canonical form).
             _STATUS_NORM = {"TERMINATED": "STOPPED"}
-            status_token = _STATUS_NORM.get(status_token, status_token)
-            if not status_token or status_token not in selected_statuses:
+            normalized_status = _STATUS_NORM.get(status_token, status_token)
+            if not status_token or (normalized_status not in selected_statuses and status_token not in selected_statuses):
                 continue
         metadata_require = selector.get("resource_metadata_require")
-        if isinstance(metadata_require, dict) and metadata_require and not ignore_prereqs:
+        if isinstance(metadata_require, dict) and metadata_require and not _skip_prereq(add_context, "resource-metadata"):
             if not _resource_metadata_filter_passes(
                 resource,
                 metadata_require,
@@ -1989,7 +2010,8 @@ def _emit_binding_target_edge(
     target: dict[str, str],
     rule_name: str,
     rule_description: str = "",
-    example_command: str = "",
+    example_commands: dict = {},
+    target_status_in: list = (),
     matched_permissions: Iterable[str],
     matched_roles: Iterable[str],
     evidence_bindings: Iterable[str],
@@ -2055,8 +2077,17 @@ def _emit_binding_target_edge(
             props["dangerous_rule_descriptions"] = normalized_token_list([rule_description])
         if str(collapsed_edge_description or "").strip():
             props["collapsed_edge_description"] = str(collapsed_edge_description).strip()
-    if str(example_command or "").strip():
-        props["example_command"] = str(example_command).strip()
+    for _cmd_key, _prop_key in [
+        ("gcpwn", "example_gcpwn_command"),
+        ("gcloud", "example_gcloud_command"),
+        ("curl", "example_curl_command"),
+        ("curl_caveats", "example_curl_command_caveats"),
+    ]:
+        _cmd_val = str((example_commands or {}).get(_cmd_key) or "").strip()
+        if _cmd_val:
+            props[_prop_key] = _cmd_val
+    if target_status_in:
+        props["target_status_in"] = list(target_status_in)
     if str(status or "").strip():
         props["status"] = str(status).strip().upper()
     props["target_resource_id"] = target_name
@@ -2086,7 +2117,8 @@ def _emit_combo_target_edge(
     target: dict[str, str],
     rule_name: str,
     rule_description: str = "",
-    example_command: str = "",
+    example_commands: dict = {},
+    target_status_in: list = (),
     matched_permissions: Iterable[str],
     matched_roles: Iterable[str],
     evidence_bindings: Iterable[str],
@@ -2162,8 +2194,17 @@ def _emit_combo_target_edge(
     }
     if str(rule_description or "").strip():
         props["rule_description"] = str(rule_description).strip()
-    if str(example_command or "").strip():
-        props["example_command"] = str(example_command).strip()
+    for _cmd_key, _prop_key in [
+        ("gcpwn", "example_gcpwn_command"),
+        ("gcloud", "example_gcloud_command"),
+        ("curl", "example_curl_command"),
+        ("curl_caveats", "example_curl_command_caveats"),
+    ]:
+        _cmd_val = str((example_commands or {}).get(_cmd_key) or "").strip()
+        if _cmd_val:
+            props[_prop_key] = _cmd_val
+    if target_status_in:
+        props["target_status_in"] = list(target_status_in)
     if str(status or "").strip():
         props["status"] = str(status).strip().upper()
     edge_key = (source_node_id, edge_type, target_id)
@@ -2228,6 +2269,141 @@ def _filter_targets_requiring_perms(
         return required.issubset(perms)
 
     return {key: target for key, target in grant_targets.items() if _target_holds(target)}
+
+
+def _service_agent_email_domain(req: dict) -> str:
+    """Extract the email domain (after @) from a service_agent_requirements entry."""
+    pattern = str(
+        req.get("agent_email_pattern") or req.get("agent") or req.get("service_agent") or ""
+    ).strip()
+    at_idx = pattern.find("@")
+    if at_idx < 0:
+        return ""
+    return pattern[at_idx + 1:]
+
+
+def _build_service_agent_index(context) -> "tuple[dict, dict]":
+    """Build indexes of service agent bindings from iam_allow_policies.
+
+    Returns:
+        (project_index, sa_index) where:
+        - project_index: {project_id → {email_domain → frozenset[roles]}}
+        - sa_index: {sa_resource_name → {email_domain → frozenset[roles]}}
+    """
+    project_index: dict[str, dict[str, frozenset]] = {}
+    sa_index: dict[str, dict[str, frozenset]] = {}
+    session = getattr(context, "session", None)
+    if session is None:
+        return project_index, sa_index
+    rows = session.get_data("iam_allow_policies") or []
+    for row in rows:
+        policy_raw = row.get("policy") or "{}"
+        resource_type = str(row.get("resource_type") or "").strip()
+        resource_name = str(row.get("resource_name") or "").strip()
+        project_id = str(row.get("project_id") or "").strip()
+        if isinstance(policy_raw, str):
+            try:
+                policy = json.loads(policy_raw)
+            except Exception as exc:
+                print(f"[!] Skipping iam_allow_policies row (bad JSON) resource={resource_name!r}: {exc}", file=sys.stderr)
+                continue
+        elif isinstance(policy_raw, dict):
+            policy = policy_raw
+        else:
+            continue
+        for binding in (policy.get("bindings") or []):
+            role = str(binding.get("role") or "").strip()
+            for member in (binding.get("members") or []):
+                member_str = str(member or "").strip()
+                if member_str.startswith("serviceAccount:"):
+                    email = member_str[15:]
+                elif ":" in member_str:
+                    email = member_str.split(":", 1)[1]
+                else:
+                    email = member_str
+                at_idx = email.find("@")
+                if at_idx < 0:
+                    continue
+                prefix = email[:at_idx]
+                domain = email[at_idx + 1:]
+                # Service agent pattern: "service-{digits}" prefix
+                if not (prefix.startswith("service-") and prefix[8:].isdigit()):
+                    continue
+                if resource_type == "project":
+                    if project_id not in project_index:
+                        project_index[project_id] = {}
+                    existing = project_index[project_id].get(domain, frozenset())
+                    project_index[project_id][domain] = existing | {role}
+                elif resource_type == "service-account":
+                    if resource_name not in sa_index:
+                        sa_index[resource_name] = {}
+                    existing = sa_index[resource_name].get(domain, frozenset())
+                    sa_index[resource_name][domain] = existing | {role}
+    return project_index, sa_index
+
+
+def _check_service_agent_project_reqs(
+    service_agent_reqs: list,
+    project_id: str,
+    service_agent_project_index: dict,
+) -> bool:
+    """Check project-scoped service agent requirements. Returns True if all pass."""
+    for req in service_agent_reqs:
+        if bool(req.get("auto_granted", True)):
+            continue  # auto-granted: skip check
+        raw_scope = str(req.get("scope") or req.get("on") or "project").strip().lower()
+        if raw_scope in {"target-sa", "target_service_account", "target-service-account", "target_sa"}:
+            continue  # handled per-target
+        email_domain = _service_agent_email_domain(req)
+        if not email_domain:
+            continue
+        if email_domain not in service_agent_project_index.get(project_id, {}):
+            return False
+    return True
+
+
+def _filter_targets_service_agent_sa_reqs(
+    grant_targets: dict,
+    service_agent_reqs: list,
+    project_id: str,
+    service_agent_sa_index: dict,
+) -> dict:
+    """Filter targets by target-SA-scoped service agent requirements."""
+    target_sa_reqs = [
+        req for req in service_agent_reqs
+        if not bool(req.get("auto_granted", True))
+        and str(req.get("scope") or req.get("on") or "project").strip().lower()
+        in {"target-sa", "target_service_account", "target-service-account", "target_sa"}
+    ]
+    if not target_sa_reqs:
+        return grant_targets
+    filtered = {}
+    for key, target in grant_targets.items():
+        sa_email = str(target.get("resource_name") or "").strip()
+        rtype = str(target.get("resource_type") or "").strip()
+        if rtype != "service-account":
+            filtered[key] = target
+            continue
+        # Try project_id first, then infer from SA home project
+        sa_resource_name = f"projects/{project_id}/serviceAccounts/{sa_email}"
+        home_pid = _sa_home_project_from_email(sa_email)
+        alt_name = f"projects/{home_pid}/serviceAccounts/{sa_email}" if home_pid else ""
+        keep = True
+        for req in target_sa_reqs:
+            email_domain = _service_agent_email_domain(req)
+            if not email_domain:
+                continue
+            sa_agents = (
+                service_agent_sa_index.get(sa_resource_name)
+                or (service_agent_sa_index.get(alt_name) if alt_name else None)
+                or {}
+            )
+            if email_domain not in sa_agents:
+                keep = False
+                break
+        if keep:
+            filtered[key] = target
+    return filtered
 
 
 def _emit_iam_binding_edges_from_entries(
@@ -2317,6 +2493,15 @@ def _emit_iam_binding_edges_from_entries(
         else "rules checked"
     )
 
+    # Build service agent binding index for service_agent_requirements checks.
+    # Only built when service-agent prereqs are not globally skipped.
+    _sa_ctx = getattr(getattr(context, "options", None), "add_context", None) or frozenset()
+    if not _skip_prereq(_sa_ctx, "service-agent"):
+        service_agent_project_index, service_agent_sa_index = _build_service_agent_index(context)
+    else:
+        service_agent_project_index: dict[str, dict[str, frozenset]] = {}
+        service_agent_sa_index: dict[str, dict[str, frozenset]] = {}
+
     role_subject_state: dict[str, dict[str, dict[str, Any]]] = {}
     # The role/subject/destination aggregation below is reporting-only (no consumer reads it;
     # iam_bindings_*_state is merely presence-checked) and is the dominant memory sink + a big
@@ -2324,7 +2509,7 @@ def _emit_iam_binding_edges_from_entries(
     # output is unchanged: edge/node emission and bindings_with_direct_dangerous_edges do not
     # depend on role_subject_state / rule_match_records / combo_rule_match_records.
     build_aggregation = bool(getattr(getattr(context, "options", None), "build_aggregation", False))
-    ignore_prereqs = bool(getattr(getattr(context, "options", None), "ignore_prereqs", False))
+    add_context: frozenset = getattr(getattr(context, "options", None), "add_context", None) or frozenset()
 
     if not entries:
         return {
@@ -2529,7 +2714,7 @@ def _emit_iam_binding_edges_from_entries(
     #   1. owner/editor collapse: a dangerous single-perm rule matching a roles/owner|editor
     #      binding is rewritten to a ROLE_OWNER/ROLE_EDITOR edge (_emit_binding_target_edge). Two
     #      different single-perm rules then collide on one (binding, ROLE_OWNER, target) key and
-    #      _merge_edge_properties keeps the FIRST writer's scalar props (status/example_command).
+    #      _merge_edge_properties keeps the FIRST writer's scalar props (status/example_gcpwn_command).
     #      Non-stream sorts all events globally (_event_sort_key, rule_name-first) -> one winner;
     #      per-rule streaming emits in rule-list order -> a different winner.
     #   2. node-id collapse: resource target node ids are resource:<leaf>@<project>, so two
@@ -2647,10 +2832,17 @@ def _emit_iam_binding_edges_from_entries(
             edge_type = str(event.get("edge_type") or "HAS_IAM_BINDING")
             rule_name = str(event.get("rule_name") or "")
             rule_description = str(event.get("rule_description") or "").strip()
-            example_command = str(event.get("example_command") or "").strip()
+            example_commands = {
+                "gcpwn": str(event.get("example_gcpwn_command") or "").strip(),
+                "gcloud": str(event.get("example_gcloud_command") or "").strip(),
+                "curl": str(event.get("example_curl_command") or "").strip(),
+                "curl_caveats": str(event.get("example_curl_command_caveats") or "").strip(),
+            }
+            target_status_in = list(event.get("target_status_in") or [])
             selector = event.get("target_selector") or {}
             combo_hop = event.get("combo_hop") or {}
             target_requires_permissions = set(event.get("target_requires_permissions") or ())
+            service_agent_requirements = list(event.get("service_agent_requirements") or [])
             rule_status = str(event.get("status") or "").strip()
             targets_from_permissions = set(event.get("targets_from_permissions") or ())
             privilege_escalation = bool(event.get("privilege_escalation", False))
@@ -2701,7 +2893,8 @@ def _emit_iam_binding_edges_from_entries(
                     target=target,
                     rule_name=rule_name,
                     rule_description=rule_description,
-                    example_command=example_command,
+                    example_commands=example_commands,
+                    target_status_in=target_status_in,
                     status=rule_status,
                     matched_permissions=matched_permissions,
                     matched_roles=matched_roles,
@@ -2770,7 +2963,7 @@ def _emit_iam_binding_edges_from_entries(
                     project_id_by_scope_name=scope_resource_indexes.project_id_by_scope_name,
                     scope_ancestor_cache=scope_ancestor_cache,
                     project_oslogin_by_project_id=scope_resource_indexes.project_oslogin_by_project_id,
-                    ignore_prereqs=ignore_prereqs,
+                    add_context=add_context,
                 ):
                     target_key = (
                         str(target.get("resource_name") or "").strip(),
@@ -3096,7 +3289,8 @@ def _emit_iam_binding_edges_from_entries(
                                     target=hop_target,
                                     rule_name=rule_name,
                                     rule_description=rule_description,
-                                    example_command=example_command,
+                                    example_commands=example_commands,
+                    target_status_in=target_status_in,
                                     status=rule_status,
                                     matched_permissions=matched_permissions,
                                     matched_roles=matched_roles,
@@ -3148,13 +3342,27 @@ def _emit_iam_binding_edges_from_entries(
                     # Apply target_requires_permissions on the combo/MULTI_SCOPE path too
                     # (the single-grant branch filters at its own grant_targets); without
                     # this, a rule's precondition leaks through mixed-scope capability nodes.
-                    if not ignore_prereqs:
+                    if not _skip_prereq(add_context, "target-perms"):
                         _c_targets = _filter_targets_requiring_perms(
                             _c_targets,
                             required_perms=target_requires_permissions,
                             project_id=contributor.project_id,
                             sa_project_perms_index=sa_project_perms_index,
                         )
+                    if not _skip_prereq(add_context, "service-agent") and service_agent_requirements:
+                        if not _check_service_agent_project_reqs(
+                            service_agent_requirements,
+                            contributor.project_id,
+                            service_agent_project_index,
+                        ):
+                            _c_targets = {}
+                        else:
+                            _c_targets = _filter_targets_service_agent_sa_reqs(
+                                _c_targets,
+                                service_agent_requirements,
+                                contributor.project_id,
+                                service_agent_sa_index,
+                            )
                     combo_targets.update(_c_targets)
                 # Node ids of the SAs the principal can actually actAs (the act_as group's
                 # satisfied targets). For via=resource rules the terminal SA is the resource's
@@ -3222,7 +3430,8 @@ def _emit_iam_binding_edges_from_entries(
                             target=target,
                             rule_name=rule_name,
                             rule_description=rule_description,
-                            example_command=example_command,
+                            example_commands=example_commands,
+                    target_status_in=target_status_in,
                             status=rule_status,
                             matched_permissions=matched_permissions,
                             matched_roles=matched_roles,
@@ -3385,7 +3594,8 @@ def _emit_iam_binding_edges_from_entries(
                                 target=intermediate_target,
                                 rule_name=rule_name,
                                 rule_description=rule_description,
-                                example_command=example_command,
+                                example_commands=example_commands,
+                    target_status_in=target_status_in,
                                 status=rule_status,
                                 matched_permissions=matched_permissions,
                                 matched_roles=matched_roles,
@@ -3449,7 +3659,8 @@ def _emit_iam_binding_edges_from_entries(
                                     target=target,
                                     rule_name=rule_name,
                                     rule_description=rule_description,
-                                    example_command=example_command,
+                                    example_commands=example_commands,
+                    target_status_in=target_status_in,
                                     status=rule_status,
                                     matched_permissions=matched_permissions,
                                     matched_roles=matched_roles,
@@ -3506,13 +3717,27 @@ def _emit_iam_binding_edges_from_entries(
                         include_fanout=not scope_only,
                         selector_override=resolved_target_selector,
                     )
-                    if not ignore_prereqs:
+                    if not _skip_prereq(add_context, "target-perms"):
                         grant_targets = _filter_targets_requiring_perms(
                             grant_targets,
                             required_perms=target_requires_permissions,
                             project_id=contributor.project_id,
                             sa_project_perms_index=sa_project_perms_index,
                         )
+                    if not _skip_prereq(add_context, "service-agent") and service_agent_requirements:
+                        if not _check_service_agent_project_reqs(
+                            service_agent_requirements,
+                            contributor.project_id,
+                            service_agent_project_index,
+                        ):
+                            grant_targets = {}
+                        else:
+                            grant_targets = _filter_targets_service_agent_sa_reqs(
+                                grant_targets,
+                                service_agent_requirements,
+                                contributor.project_id,
+                                service_agent_sa_index,
+                            )
                     if not grant_targets:
                         _rollback_graph_mutation_state(mutation_snapshot)
                         continue
@@ -3566,7 +3791,8 @@ def _emit_iam_binding_edges_from_entries(
                             target=target,
                             rule_name=rule_name,
                             rule_description=rule_description,
-                            example_command=example_command,
+                            example_commands=example_commands,
+                    target_status_in=target_status_in,
                             status=rule_status,
                             matched_permissions=matched_permissions,
                             matched_roles=matched_roles,

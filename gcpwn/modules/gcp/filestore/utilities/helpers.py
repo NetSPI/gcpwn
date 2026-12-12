@@ -4,10 +4,11 @@ from typing import Any
 
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.iam_permissions import permissions_with_prefixes
-from gcpwn.core.utils.module_helpers import region_resolver_for
+from gcpwn.core.utils.module_helpers import wildcard_resolver_for
 
 
-resolve_locations = region_resolver_for("filestore", ("file", "v1"))
+# Tier 1: locations/- confirmed supported (live-tested)
+resolve_locations = wildcard_resolver_for("filestore", ("file", "v1"))
 
 
 class _FilestoreResource(GcpListResource):

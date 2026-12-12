@@ -131,7 +131,7 @@ def test_list_region_scope_does_not_leak_zone_param():
 
 
 # --------------------------------------------------------------------------- #
-# list() -- empty short-circuit when scoped but no location supplied
+# list() -- Tier 2/3 fan-out when scoped but no location supplied
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize(
     "scope, none_kwarg",
@@ -141,15 +141,18 @@ def test_list_region_scope_does_not_leak_zone_param():
     ],
     ids=["region_none", "zone_none"],
 )
-def test_list_scoped_returns_empty_when_location_none(scope, none_kwarg):
-    client = _RecordingClient(list_rows=[{"name": "should-not-appear"}])
+def test_list_scoped_fans_out_per_region_when_location_none(scope, none_kwarg):
+    # When a scoped resource has no aggregated_list and location=None,
+    # the Tier 2/3 fallback fans out per region/zone rather than short-circuiting.
+    client = _RecordingClient(list_rows=[{"name": "regional-resource"}])
     res = _make_resource(_spec(scope), client=client)
 
     rows = res.list(project_id="proj-1", action_dict=None, **none_kwarg)
 
-    assert rows == []
-    # client.list must not have been called -- short-circuit before the API hop.
-    assert client.list_requests == []
+    # Fan-out must have been attempted (at least one per-location call).
+    assert len(client.list_requests) > 0, "expected per-region fan-out when no aggregated_list"
+    # Rows from the fan-out must be returned (not silently dropped).
+    assert len(rows) > 0
 
 
 # --------------------------------------------------------------------------- #
@@ -165,14 +168,17 @@ def test_list_records_list_permission_on_success():
     assert "compute.widgets.list" in action_dict["project_permissions"]["proj-1"]
 
 
-def test_list_does_not_record_when_short_circuited():
+def test_list_records_permission_after_fan_out():
+    # After per-region fan-out completes (even with 0 rows), the list permission
+    # is recorded because the API was successfully called.
     res = _make_resource(_spec("region"), client=_RecordingClient(list_rows=[]))
     action_dict = _make_action_accumulators()
 
     res.list(project_id="proj-1", region=None, action_dict=action_dict)
 
-    # Nothing recorded -- the defaultdict tree stays empty of real entries.
-    assert "proj-1" not in action_dict.get("project_permissions", {})
+    # Permissions ARE recorded -- the per-region fan-out proved list access.
+    assert "proj-1" in action_dict.get("project_permissions", {})
+    assert "compute.widgets.list" in action_dict["project_permissions"]["proj-1"]
 
 
 def test_list_accepts_none_action_dict():

@@ -27,7 +27,6 @@ COMPONENTS = [
         ),
         scope=PROJECT,
         supports_get=False,
-        supports_iam=False,
     ),
     Component(
         "scopes",
@@ -40,7 +39,6 @@ COMPONENTS = [
         ),
         scope=PROJECT,
         supports_get=False,
-        supports_iam=False,
         primary_sort_key="name",
     ),
     Component(

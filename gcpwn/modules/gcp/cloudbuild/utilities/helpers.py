@@ -17,13 +17,18 @@ from gcpwn.core.utils.module_helpers import (
     parse_string_list,
     region_resolver_for,
     resource_name_from_value,
+    wildcard_resolver_for,
 )
 from gcpwn.core.utils.persistence import save_to_table
 from gcpwn.core.utils.serialization import resource_to_dict
 from gcpwn.core.utils.service_runtime import DownloadBudget, bearer_headers, handle_service_error, lazy_download_budget
 
 
+# Triggers and connections: wildcards are rejected (400/500) — enumerate per-region.
 resolve_regions = region_resolver_for("cloudbuild")
+# Builds: list_builds supports locations/- — one call covers all regions.
+# Tier 1: locations/- confirmed supported (live-tested)
+resolve_builds_regions = wildcard_resolver_for("cloudbuild", ("cloudbuild", "v1"))
 
 _CSR_BASE = "https://sourcerepo.googleapis.com/v1"
 
@@ -584,6 +589,7 @@ class CloudBuildBuildsResource(GcpListResource):
             )
             for build in results:
                 return _normalize_build_row(resource_to_dict(build))
-        except Exception:
-            pass
+        except Exception as exc:
+            from gcpwn.core.console import UtilityTools
+            UtilityTools.print_500(project_id, "cloudbuild.builds.list", exc)
         return None

@@ -27,6 +27,13 @@ SERVICE_GROUP_FLAGS = (
     ("kms", "--cloud-kms", "Enumerate Cloud KMS keyring/cryptokey IAM policies"),
     ("pubsub", "--pubsub", "Enumerate Pub/Sub topic/subscription/snapshot/schema IAM policies"),
     ("servicedirectory", "--service-directory", "Enumerate Service Directory namespace/service IAM policies"),
+    ("apigateway", "--api-gateway", "Enumerate API Gateway gateway/api/api-config IAM policies"),
+    ("spanner", "--spanner", "Enumerate Cloud Spanner instance/database IAM policies"),
+    ("bigtable", "--bigtable", "Enumerate Cloud Bigtable instance/table IAM policies"),
+    ("eventarc", "--eventarc", "Enumerate Eventarc trigger IAM policies"),
+    ("clouddeploy", "--cloud-deploy", "Enumerate Cloud Deploy pipeline/target IAM policies"),
+    ("dataform", "--dataform", "Enumerate Dataform repository/workspace IAM policies"),
+    ("workstations", "--workstations", "Enumerate Workstations config/workstation IAM policies"),
 )
 
 
@@ -117,8 +124,8 @@ def run_module(user_args, session):
                 module = importlib.import_module("gcpwn.modules.gcp.resourcemanager.enumeration.enum_resources")
                 module_args = ["-v"] if getattr(args, "debug", False) else []
                 module.run_module(module_args, session)
-            except Exception:
-                pass
+            except Exception as exc:
+                print(f"[!] Warning: could not auto-run enum_resources: {exc}")
 
     print("[*] Starting IAM policy binding enumeration")
     if selected_groups:

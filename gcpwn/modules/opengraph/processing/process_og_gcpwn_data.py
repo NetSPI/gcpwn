@@ -888,6 +888,15 @@ def export_opengraph_json(nodes_in_memory, edges_in_memory, *, debug: bool = Fal
     return payload
 
 
+def _parse_add_context(raw) -> frozenset:
+    if raw is None:
+        return frozenset()
+    s = str(raw or "").strip().lower()
+    if not s:
+        return frozenset()
+    return frozenset(t.strip() for t in s.split(",") if t.strip())
+
+
 def _safe_export_token(raw_value: str | None) -> str:
     token = str(raw_value or "").strip()
     if not token:
@@ -1139,19 +1148,18 @@ def _parse_args(user_args):
         ),
     )
     parser.add_argument(
-        "--ignore-prereqs",
-        dest="ignore_prereqs",
-        action="store_true",
-        default=False,
+        "--add-context",
+        dest="add_context",
+        nargs="?",
+        const="all",
+        default=None,
+        metavar="TOKENS",
         help=(
-            "Skip edge pre-condition checks that require the target SA to meet certain "
-            "resource-metadata flags or hold specific permissions. By default the graph "
-            "filters out edges where the target SA is known to lack a required supporting "
-            "permission or capability (e.g. Cloud Functions build-compatible SA check, "
-            "Infrastructure Manager SA capability flag, target SA minimum execution perms). "
-            "With this flag those checks are bypassed and the edge is emitted regardless — "
-            "useful during pentests or when enumeration was limited and the data needed to "
-            "confirm the prereq was not collected."
+            "Enable edge pre-condition checks (off by default). Accepts comma-separated tokens: "
+            "all (enable all checks), resource-metadata (resource_metadata_require node flags), "
+            "target-perms (target_requires_permissions SA checks), "
+            "service-agent (service_agent_requirements checks). "
+            "Bare --add-context is equivalent to --add-context all."
         ),
     )
     parser.add_argument(
@@ -1540,7 +1548,7 @@ def run_module(user_args, session):
                 edge_categories=_edge_categories,
                 include_resource_iam=bool(getattr(args, "include_resource_iam", False)),
                 low_memory=bool(getattr(args, "low_memory", False)),
-                ignore_prereqs=bool(getattr(args, "ignore_prereqs", False)),
+                add_context=_parse_add_context(getattr(args, "add_context", None)),
             ),
         )
 
@@ -1677,6 +1685,13 @@ def run_module(user_args, session):
             print("    Run process_og_gcpwn_data without --use-existing-opengraph-db first.")
             return -1
         print(f"[*] Loaded existing OpenGraph graph from SQLite: {len(nodes)} nodes, {len(edges)} edges.")
+        if args.exclude_service_agents:
+            nodes, edges, _sa_stats = _exclude_service_agent_nodes(nodes, edges)
+            print(
+                "[*] Excluded service-agent nodes from loaded graph "
+                f"(nodes_removed={int(_sa_stats.get('service_agent_nodes_removed', 0))}, "
+                f"edges_removed={int(_sa_stats.get('edges_removed', 0))})."
+            )
 
     should_export_graph_json = bool(nodes or edges)
     # Capture counts before export: export_opengraph_json consumes (empties) the input

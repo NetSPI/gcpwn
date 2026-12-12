@@ -444,7 +444,7 @@ def test_multi_rule_produces_correct_edges(rule_name, perms, subject_edge, combo
         "START_COMPUTE_STARTUP_SA",
         ["compute.instances.get", "compute.instances.setMetadata",
          "compute.instances.start", "iam.serviceAccounts.actAs"],
-        "STOPPED",
+        "TERMINATED",
         "START_COMPUTE_STARTUP_SA",
         "START_COMPUTE_STARTUP_SA",
     ),

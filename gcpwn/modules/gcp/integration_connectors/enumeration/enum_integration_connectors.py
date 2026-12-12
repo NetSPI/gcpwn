@@ -13,7 +13,7 @@ import argparse
 import json
 
 from gcpwn.core.console import UtilityTools
-from gcpwn.core.utils.module_helpers import region_resolver_for
+from gcpwn.core.utils.module_helpers import wildcard_resolver_for
 from gcpwn.core.output_paths import resolve_download_path
 from gcpwn.core.utils.enum_framework import REGION, Component, build_extra_args, component_args, run_components
 from gcpwn.core.utils.service_runtime import DownloadBudget, parse_component_args
@@ -59,7 +59,8 @@ def _parse_args(user_args):
 # preferred_regions, else the full static location set. The local copy this
 # replaces never consulted preferred_regions, so `configs set regions` was
 # silently ignored for this service.
-_region_resolver = region_resolver_for("connectors")
+# Tier 1: locations/- confirmed supported (live-tested)
+_region_resolver = wildcard_resolver_for("connectors")
 
 
 def run_module(user_args, session):

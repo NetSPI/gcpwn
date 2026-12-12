@@ -11,8 +11,7 @@ from gcpwn.modules.gcp.alloydb.utilities.helpers import (
 
 COMPONENTS = [
     Component("clusters", AlloyDBClustersResource, "AlloyDB Clusters", "Clusters",
-              help_text="Enumerate AlloyDB clusters", scope=REGION,
-              supports_iam=False,
+              help_text="Enumerate AlloyDB clusters", scope=REGION, supports_iam=False,
               manual_id_arg="cluster_ids",
               manual_template=("projects", "{project_id}", "locations", 0, "clusters", 1),
               manual_error="Invalid cluster ID format. Use LOCATION/CLUSTER_ID or projects/PROJECT_ID/locations/LOCATION/clusters/CLUSTER_ID.",

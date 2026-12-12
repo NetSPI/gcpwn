@@ -5,18 +5,20 @@ from google.cloud import workflows_v1
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
-    region_resolver_for,
+    gapic_list_locations,
+    wildcard_resolver_for,
 )
 
 
-resolve_locations = region_resolver_for("cloudworkflows", ("workflows", "v1"))
+# Tier 1: locations/- confirmed supported (live-tested); fallback uses native GAPIC list_locations
+resolve_locations = wildcard_resolver_for(
+    "cloudworkflows",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(workflows_v1.WorkflowsClient, creds, pid),
+)
 
 
 class CloudWorkflowsWorkflowsResource(GcpListResource):
     """List/get Cloud Workflows workflows via the workflows_v1 GAPIC client.
-
-    Cloud Workflows exposes no per-workflow testIamPermissions on the GAPIC
-    client, so the component runs with ``supports_iam=False``.
 
     The offensively interesting field is ``service_account``: a workflow runs
     *as that SA*, so a principal who can create or update a workflow

@@ -9,13 +9,16 @@ from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.iam_permissions import permissions_with_prefixes
 from gcpwn.core.utils.module_helpers import (
     extract_path_tail,
-    region_resolver_for,
+    gapic_list_locations,
+    wildcard_resolver_for,
 )
 
 
-resolve_locations = region_resolver_for("notebooks", ("notebooks", "v2"))
-
-
+# Tier 1: locations/- confirmed supported (live-tested); fallback uses native GAPIC list_locations
+resolve_locations = wildcard_resolver_for(
+    "notebooks",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(notebooks_v2.NotebookServiceClient, creds, pid),
+)
 def _service_account_email(raw: dict[str, Any]) -> str:
     """Return the run-as SA email of a Vertex AI Workbench instance.
 

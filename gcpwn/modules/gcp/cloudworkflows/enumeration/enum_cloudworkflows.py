@@ -10,8 +10,7 @@ from gcpwn.modules.gcp.cloudworkflows.utilities.helpers import (
 
 COMPONENTS = [
     Component("workflows", CloudWorkflowsWorkflowsResource, "Cloud Workflows Workflows", "Workflows",
-              help_text="Enumerate Cloud Workflows workflows", scope=REGION,
-              supports_iam=False,
+              help_text="Enumerate Cloud Workflows workflows", scope=REGION, supports_iam=False,
               manual_id_arg="workflow_ids",
               manual_template=("projects", "{project_id}", "locations", 0, "workflows", 1),
               manual_error="Invalid workflow ID format. Use LOCATION/WORKFLOW_ID or projects/PROJECT_ID/locations/LOCATION/workflows/WORKFLOW_ID.",

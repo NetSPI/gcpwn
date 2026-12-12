@@ -10,6 +10,7 @@ from google.cloud import gkehub_v1
 
 from gcpwn.core.resource import RestListResource
 from gcpwn.core.utils.action_recording import record_permissions
+from gcpwn.core.utils.iam_permissions import permissions_with_prefixes, rest_test_iam_permissions
 from gcpwn.core.utils.module_helpers import (
     extract_path_tail,
     extract_project_id_from_resource,
@@ -30,6 +31,8 @@ class GkehubMembershipsResource(RestListResource):
     ACTION_RESOURCE_TYPE = "memberships"
     LIST_PERMISSION = "gkehub.memberships.list"
     GET_PERMISSION = "gkehub.memberships.get"
+    TEST_IAM_API_NAME = "gkehub.memberships.testIamPermissions"
+    TEST_IAM_PERMISSIONS = permissions_with_prefixes("gkehub.memberships.")
     ID_FIELD = "membership_id"
 
     def list(self, *, project_id=None, location=None, parent=None, action_dict=None, **_):
@@ -59,6 +62,19 @@ class GkehubMembershipsResource(RestListResource):
         except GoogleAPICallError:
             return []
 
+    def test_iam_permissions(self, *, resource_id: str, action_dict=None) -> list[str]:
+        return rest_test_iam_permissions(
+            session=self.session,
+            resource_id=resource_id,
+            permissions=self.TEST_IAM_PERMISSIONS,
+            base_url="https://gkehub.googleapis.com/v1",
+            api_name=self.TEST_IAM_API_NAME,
+            service_label=self.SERVICE_LABEL,
+            resource_type=self.ACTION_RESOURCE_TYPE,
+            action_dict=action_dict,
+            fallback_project=self._fallback_project(),
+        )
+
     def _extra_save_fields(self, raw: dict[str, Any]) -> dict[str, Any]:
         return {
             "membership_id": extract_path_tail(str(raw.get("name", "") or "")),
@@ -78,6 +94,8 @@ class GkehubScopesResource(RestListResource):
     ACTION_RESOURCE_TYPE = "scopes"
     LIST_PERMISSION = "gkehub.scopes.list"
     GET_PERMISSION = "gkehub.scopes.get"
+    TEST_IAM_API_NAME = "gkehub.scopes.testIamPermissions"
+    TEST_IAM_PERMISSIONS = permissions_with_prefixes("gkehub.scopes.")
     ID_FIELD = "scope_id"
 
     def list(self, *, project_id=None, location=None, parent=None, action_dict=None, **_):
@@ -102,6 +120,19 @@ class GkehubScopesResource(RestListResource):
             return []
         except GoogleAPICallError:
             return []
+
+    def test_iam_permissions(self, *, resource_id: str, action_dict=None) -> list[str]:
+        return rest_test_iam_permissions(
+            session=self.session,
+            resource_id=resource_id,
+            permissions=self.TEST_IAM_PERMISSIONS,
+            base_url="https://gkehub.googleapis.com/v1",
+            api_name=self.TEST_IAM_API_NAME,
+            service_label=self.SERVICE_LABEL,
+            resource_type=self.ACTION_RESOURCE_TYPE,
+            action_dict=action_dict,
+            fallback_project=self._fallback_project(),
+        )
 
     def _extra_save_fields(self, raw: dict[str, Any]) -> dict[str, Any]:
         return {

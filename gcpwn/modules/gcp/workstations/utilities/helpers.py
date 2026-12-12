@@ -7,7 +7,7 @@ from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.iam_permissions import permissions_with_prefixes
 from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
-    region_resolver_for,
+    wildcard_resolver_for,
 )
 
 _METADATA_TOKEN_URL = (
@@ -107,9 +107,8 @@ def _workstations():
     return workstations_v1
 
 
-resolve_locations = region_resolver_for("workstations", ("workstations", "v1"))
-
-
+# Tier 1: locations/- confirmed supported (live-tested)
+resolve_locations = wildcard_resolver_for("workstations", ("workstations", "v1"))
 class WorkstationsClustersResource(GcpListResource):
     """List/get Cloud Workstations clusters via the workstations_v1 WorkstationsClient.
 

@@ -8,6 +8,7 @@ from gcpwn.modules.gcp.cloudbuild.utilities.helpers import (
     CloudBuildBuildsResource,
     CloudBuildConnectionsResource,
     CloudBuildTriggersResource,
+    resolve_builds_regions,
     resolve_regions,
 )
 
@@ -23,6 +24,7 @@ COMPONENTS = [
               supports_iam=False, manual_id_arg="build_ids",
               manual_template=("projects", "{project_id}", "locations", 0, "builds", 1),
               manual_help="Build IDs as LOCATION/BUILD_ID or full resource names.",
+              region_resolver=resolve_builds_regions,
               list_kwargs=lambda args: {"page_size": int(getattr(args, "page_size", 50) or 50)}),
     Component("connections", CloudBuildConnectionsResource, "Cloud Build Connections", "Connections",
               help_text="Enumerate Cloud Build repository connections", scope=REGION, primary_sort_key="location",

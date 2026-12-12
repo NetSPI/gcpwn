@@ -10,6 +10,7 @@ from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.iam_permissions import permissions_with_prefixes
 from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
+    gapic_list_locations,
     region_resolver_for,
 )
 from gcpwn.core.utils.service_runtime import DownloadBudget
@@ -124,7 +125,11 @@ def _http_request_sample_text(task_row: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-resolve_locations = region_resolver_for("cloudtasks", ("cloudtasks", "v2"))
+# Tier 2→3: native GAPIC list_locations (confirmed); falls back to static list
+resolve_locations = region_resolver_for(
+    "cloudtasks",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(tasks_v2.CloudTasksClient, creds, pid),
+)
 
 
 class CloudTasksQueuesResource(GcpListResource):

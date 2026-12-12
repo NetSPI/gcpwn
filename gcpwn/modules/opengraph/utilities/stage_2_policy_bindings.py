@@ -458,6 +458,7 @@ def build_scope_and_resource_indexes(
     iam_custom_roles_rows: Iterable[dict[str, Any]] | None = None,
     cloudrun_worker_pools_rows: Iterable[dict[str, Any]] | None = None,
     cloudrun_job_executions_rows: Iterable[dict[str, Any]] | None = None,
+    cloudscheduler_jobs_rows: Iterable[dict[str, Any]] | None = None,
 ) -> ScopeResourceIndexes:
     """Build reusable scope/resource indexes from hierarchy + flattened IAM member rows.
 
@@ -867,6 +868,33 @@ def build_scope_and_resource_indexes(
                 "display_name": str(row.get("environment_id") or _scope_leaf(env_name)),
                 "project_id": project_id,
                 "status": str(row.get("state") or "").strip().upper(),
+            }
+        )
+
+    # Seed enumerated Cloud Scheduler jobs as "cloudschedulerjob" targets for
+    # UPDATE_SCHEDULER_JOB_AS_SA (requires_resource_exists: true).  Without this
+    # the hop's resource_types selector has no candidates and the existence check
+    # is bypassed, emitting the edge even when no scheduler jobs exist.
+    for row in cloudscheduler_jobs_rows or []:
+        job_name = str(row.get("name") or "").strip()
+        if not job_name:
+            continue
+        project_id = str(row.get("project_id") or "").strip()
+        if not project_id:
+            continue
+        _job_sa = str(row.get("target_sa_email") or "").strip().lower()
+        if "@" in _job_sa:
+            resource_sa_by_name[job_name] = [_job_sa]
+        resource_key_tuple = (job_name, "cloudschedulerjob", project_id)
+        if resource_key_tuple in seen_resources:
+            continue
+        seen_resources.add(resource_key_tuple)
+        allow_resources.append(
+            {
+                "resource_name": job_name,
+                "resource_type": "cloudschedulerjob",
+                "display_name": _scope_leaf(job_name),
+                "project_id": project_id,
             }
         )
 

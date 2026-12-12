@@ -2,10 +2,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from gcpwn.core.resource import GcpListResource
-from gcpwn.core.utils.module_helpers import resolve_regions_args
+from google.cloud import batch_v1
 
-resolve_locations = resolve_regions_args
+from gcpwn.core.resource import GcpListResource
+from gcpwn.core.utils.module_helpers import gapic_list_locations, wildcard_resolver_for
+
+# Tier 1: locations/- confirmed supported (live-tested)
+# Fallback uses native GAPIC list_locations
+resolve_locations = wildcard_resolver_for(
+    "batch",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(batch_v1.BatchServiceClient, creds, pid),
+)
 
 
 class BatchJobsResource(GcpListResource):

@@ -64,8 +64,8 @@ def _probe_flag(module_path: str, flag: str) -> bool | None:
     it, None if the module has no _parse_args (e.g. a shim)."""
     try:
         mod = importlib.import_module(module_path)
-    except ModuleNotFoundError:
-        pytest.skip(f"module {module_path!r} not importable")
+    except (ModuleNotFoundError, ImportError):
+        pytest.skip(f"module {module_path!r} not importable (missing dependency)")
     if not hasattr(mod, "_parse_args"):
         return None  # shim module — skip
     try:

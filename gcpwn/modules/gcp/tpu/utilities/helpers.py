@@ -12,11 +12,16 @@ from google.cloud import storage as gcs
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.module_helpers import (
     extract_path_tail,
-    region_resolver_for,
+    gapic_list_locations,
+    wildcard_resolver_for,
 )
 from gcpwn.core.utils.serialization import resource_to_dict
 
-resolve_locations = region_resolver_for("tpu")
+# Tier 1: locations/- confirmed supported (live-tested); fallback uses native GAPIC list_locations
+resolve_locations = wildcard_resolver_for(
+    "tpu",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(tpu_v2.TpuClient, creds, pid),
+)
 
 _METADATA_URL = (
     "http://metadata.google.internal/computeMetadata/v1/instance/"

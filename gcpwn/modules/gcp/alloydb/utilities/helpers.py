@@ -5,11 +5,16 @@ from google.cloud import alloydb_v1
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
-    resolve_regions_args,
+    gapic_list_locations,
+    wildcard_resolver_for,
 )
 
 
-resolve_locations = resolve_regions_args
+# Tier 1: locations/- confirmed supported (live-tested); fallback uses native GAPIC list_locations
+resolve_locations = wildcard_resolver_for(
+    "alloydb",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(alloydb_v1.AlloyDBAdminClient, creds, pid),
+)
 
 
 class AlloyDBClustersResource(GcpListResource):
@@ -18,9 +23,7 @@ class AlloyDBClustersResource(GcpListResource):
     The CMEK key name on a cluster (``encryption_config.kms_key_name``) is the
     offensively interesting derived field: a principal who can read the cluster
     and decrypt with that KMS key controls the data-at-rest boundary. The cluster
-    also pins the VPC ``network`` it is reachable on. AlloyDB's GAPIC admin client
-    exposes no per-cluster testIamPermissions, so the component runs with
-    ``supports_iam=False``.
+    also pins the VPC ``network`` it is reachable on.
     """
 
     SERVICE_LABEL = "AlloyDB"
@@ -70,8 +73,8 @@ class AlloyDBInstancesResource(GcpListResource):
     so the list call carries ``alloydb.instances.list`` as a permission on the
     parent cluster (LIST_RESOURCE_TYPE = clusters). The public IP address is the
     offensively interesting derived field: a reachable ``public_ip_address`` widens
-    the attack surface beyond the cluster's private VPC. AlloyDB exposes no
-    per-instance testIamPermissions, so the component runs ``supports_iam=False``.
+    the attack surface beyond the cluster's private VPC. AlloyDB instances do not
+    have their own IAM policy (``supports_iam=False``); use the cluster-level TIP.
     """
 
     SERVICE_LABEL = "AlloyDB"

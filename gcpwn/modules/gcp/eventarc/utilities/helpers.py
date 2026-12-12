@@ -9,9 +9,12 @@ import requests as _rlib
 from gcpwn.core.console import UtilityTools
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.service_runtime import bearer_headers, rest_call
+from google.cloud import eventarc_v1
+
 from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
-    region_resolver_for,
+    gapic_list_locations,
+    wildcard_resolver_for,
 )
 
 _EVENTARC = "https://eventarc.googleapis.com/v1"
@@ -55,7 +58,12 @@ def _eventarc():
     return eventarc_v1
 
 
-resolve_locations = region_resolver_for("eventarc", ("eventarc", "v1"))
+# eventarc_v1 supports 'locations/-' wildcard -- one call covers all regions.
+# Tier 1: locations/- confirmed supported (live-tested); fallback uses native GAPIC list_locations
+resolve_locations = wildcard_resolver_for(
+    "eventarc",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(eventarc_v1.EventarcClient, creds, pid),
+)
 
 
 def _destination_details(raw: dict[str, Any]) -> tuple[str, str]:

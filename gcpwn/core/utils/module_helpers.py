@@ -5,7 +5,7 @@ import json
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
-from typing import Any, Iterable, Literal
+from typing import Any, Callable, Iterable, Literal, Optional
 
 
 def _load_data(path: str | Path, *, kind: Literal["json"] | None = None) -> Any:
@@ -177,12 +177,46 @@ def discover_service_locations(credentials, api_name: str, api_version: str, pro
         return []
 
 
+def gapic_list_locations(client_cls, credentials, project_id: str) -> list[str]:
+    """Call ``list_locations()`` on a GAPIC client that supports it.
+
+    Returns location IDs (e.g. ``["us-central1", "europe-west1"]``) or ``[]`` on
+    any failure — callers fall back to the static list in ``service_locations.txt``.
+
+    Handles both response shapes:
+    - Paged iterator (iterable of Location objects) — iterate directly.
+    - ``ListLocationsResponse`` protobuf — iterate ``.locations`` with page-token loop."""
+    try:
+        client = client_cls(credentials=credentials)
+        ids: list[str] = []
+        page_token = ""
+        while True:
+            req: dict = {"name": f"projects/{project_id}"}
+            if page_token:
+                req["page_token"] = page_token
+            response = client.list_locations(request=req)
+            # ListLocationsResponse protobuf has a .locations repeated field
+            if hasattr(response, "locations"):
+                ids.extend(loc.location_id for loc in response.locations if loc.location_id)
+                page_token = getattr(response, "next_page_token", "") or ""
+                if not page_token:
+                    break
+            else:
+                # Paged iterator — SDK handles pagination automatically
+                ids.extend(loc.location_id for loc in response if getattr(loc, "location_id", None))
+                break
+        return ids
+    except Exception:
+        return []
+
+
 def resolve_regions_from_module_data(
     session,
     args,
     *,
     service: str | None = None,
     discovery: tuple[str, str] | None = None,
+    list_locations_fn: Optional[Callable] = None,
     module_file: str | None = None,
     locations_filename: str = "locations.txt",
     default_region: str = "-",
@@ -192,8 +226,12 @@ def resolve_regions_from_module_data(
     Precedence: explicit ``--regions-list`` / ``--regions-file`` win, then the
     workspace's preferred_regions. Otherwise (default, or ``--all-regions``) the
     module's full location set is used -- discovered LIVE from the service's
-    ``projects.locations.list`` API when ``discovery`` is given, falling back to
-    the consolidated static list (``service``) or a legacy per-module file."""
+    ``projects.locations.list`` API, falling back to the consolidated static list.
+
+    Live discovery priority:
+    1. ``list_locations_fn(credentials, project_id)`` — native GAPIC ``list_locations``
+    2. ``discovery`` tuple — generic Discovery API ``projects.locations.list``
+    3. Static list from ``service_locations.txt`` (``service``) or a legacy module file."""
 
     def _static() -> list[str]:
         if service:
@@ -203,7 +241,14 @@ def resolve_regions_from_module_data(
         return []
 
     def _known() -> list[str]:
-        if discovery is not None:
+        if list_locations_fn is not None:
+            credentials = getattr(session, "credentials", None)
+            project_id = str(getattr(session, "project_id", "") or "").strip()
+            if credentials and project_id:
+                discovered = list_locations_fn(credentials, project_id)
+                if discovered:
+                    return discovered
+        elif discovery is not None:
             discovered = discover_service_locations(
                 getattr(session, "credentials", None),
                 discovery[0],
@@ -226,8 +271,8 @@ def resolve_regions_from_module_data(
         candidates = [str(region).strip() for region in preferred if str(region).strip()]
         # Intersect with service-specific valid locations so cross-service locations
         # (e.g. KMS multi-region "nam7") don't cause 400 errors for other services.
-        if discovery is not None or service:
-            known = set(_static())  # static only — don't hit discovery when preferred already set
+        if list_locations_fn is not None or discovery is not None or service:
+            known = set(_static())  # static only — don't hit live API when preferred already set
             if known:
                 candidates = [r for r in candidates if r in known]
         return candidates or _known() or [default_region]
@@ -235,11 +280,70 @@ def resolve_regions_from_module_data(
     return _known() or [default_region]
 
 
-def region_resolver_for(service, discovery=None):
-    """A run_components region_resolver bound to a service (+optional discovery tuple)."""
+def region_resolver_for(service, discovery=None, list_locations_fn=None):
+    # Tier 2→3: calls live locations API first (native GAPIC or Discovery); falls back to static list
+    """A run_components region_resolver bound to a service."""
     def _resolve(session, args):
-        return resolve_regions_from_module_data(session, args, service=service, discovery=discovery)
+        return resolve_regions_from_module_data(
+            session, args, service=service, discovery=discovery, list_locations_fn=list_locations_fn
+        )
     return _resolve
+
+
+class WildcardResolver:
+    """For services CONFIRMED to support ``locations/-``. Returns ``["-"]`` directly.
+
+    This tier assignment is permanent — the service was live-tested and confirmed to
+    accept a wildcard location, so one API call covers all regions. Fallback to
+    per-region only happens on unexpected API rejection (treated as a bug in the tier
+    assignment, not a normal code path).
+
+    Explicit ``--regions-list`` / ``--regions-file`` / ``preferred_regions`` bypass the
+    wildcard and go straight to per-region to respect user intent.
+    """
+
+    def __init__(self, service: str, discovery=None, list_locations_fn=None) -> None:
+        self._service = service
+        self._discovery = discovery
+        self._list_locations_fn = list_locations_fn
+
+    def __call__(self, session, args) -> list[str]:
+        if getattr(args, "regions_list", None) or getattr(args, "regions_file", None):
+            return self.fallback(session, args)
+        preferred = getattr(getattr(session, "workspace_config", None), "preferred_regions", None)
+        if preferred:
+            return self.fallback(session, args)
+        return ["-"]
+
+    def fallback(self, session, args) -> list[str]:
+        """Return the full per-region location list for this service."""
+        return resolve_regions_from_module_data(
+            session, args, service=self._service, discovery=self._discovery,
+            list_locations_fn=self._list_locations_fn,
+        )
+
+
+# Keep the old name as an alias so any external code importing it still works.
+WildcardFirstResolver = WildcardResolver
+
+
+def wildcard_resolver_for(service: str, discovery=None, list_locations_fn=None) -> WildcardResolver:
+    """Tier 1 resolver for services CONFIRMED to support ``locations/-``.
+
+    Returns ``["-"]`` unconditionally (one API call covers all regions).
+    Use only for services that were live-tested and confirmed to accept a wildcard
+    location. If the API unexpectedly rejects it, ``run_components`` logs a warning
+    and falls back to per-region — that warning indicates a wrong tier assignment.
+
+    ``list_locations_fn`` is passed to the fallback path so it uses the native GAPIC
+    ``list_locations`` if the wildcard ever fails unexpectedly.
+    """
+    return WildcardResolver(service, discovery, list_locations_fn)
+
+
+
+# Keep the old name as an alias for callers that import wildcard_first_resolver_for directly.
+wildcard_first_resolver_for = wildcard_resolver_for
 
 
 def split_path_tokens(value: Any, *, separator: str = "/", drop_empty: bool = True) -> list[str]:
@@ -427,6 +531,13 @@ def bigquery_routine_iam_resource_name(resource_id: str, *, fallback_project: st
     project_id, dataset_id, routine_id = split_bigquery_routine_id(resource_id, fallback_project=fallback_project)
     if project_id and dataset_id and routine_id:
         return f"projects/{project_id}/datasets/{dataset_id}/routines/{routine_id}"
+    return ""
+
+
+def bigquery_dataset_iam_resource_name(resource_id: str, *, fallback_project: str = "") -> str:
+    project_id, dataset_id = split_bigquery_dataset_id(resource_id, fallback_project=fallback_project)
+    if project_id and dataset_id:
+        return f"projects/{project_id}/datasets/{dataset_id}"
     return ""
 
 

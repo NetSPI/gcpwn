@@ -143,6 +143,11 @@ _PREFERRED_RULE_RESOURCE_TOKENS: frozenset[str] = frozenset(
         # fall-back-to-all-resources hazard as above when unregistered.
         "bigqueryconnection",
         "cloudrunworkerpool",
+        # Cloud Scheduler job target for UPDATE_SCHEDULER_JOB_AS_SA.  Without
+        # this, requires_resource_exists check is bypassed (hop selector has
+        # empty resource_types) and the edge fires even when no scheduler jobs
+        # exist in the project.
+        "cloudschedulerjob",
     }
 )
 

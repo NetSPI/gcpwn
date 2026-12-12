@@ -12,11 +12,16 @@ from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
     extract_path_tail,
     region_resolver_for,
+    wildcard_resolver_for,
 )
 from gcpwn.core.utils.service_runtime import DownloadBudget, lazy_download_budget
 
 
+# Jobs return 400 and Worker Pools return 501 for locations/-; fan out per-region for both.
+# Services support locations/- and use a wildcard-first resolver set on the Component directly.
 resolve_regions = region_resolver_for("cloudrun")
+# Tier 1: locations/- confirmed supported (live-tested)
+resolve_regions_services = wildcard_resolver_for("cloudrun")
 
 
 def _yaml_scalar(value: Any) -> str:

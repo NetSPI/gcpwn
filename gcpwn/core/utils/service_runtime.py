@@ -8,8 +8,9 @@ permissions for a single main-thread flush.
 
 Error-handling contract (relied on by the enum framework and GcpListResource):
 ``handle_service_error``/``handle_discovery_error`` return the sentinel string
-``"Not Enabled"`` for a disabled API (so a region scan can stop early) and
-``None`` for denied/404/500.
+``"Not Enabled"`` for a disabled API (so a region scan can stop early),
+``"Wildcard Not Supported"`` when ``locations/-`` is rejected by the API (so the
+caller can retry with the real per-region list), and ``None`` for denied/404/500.
 
 Threading contract: DB access is serialized by DataController's process-wide RLock,
 so worker writes are SAFE -- but ``parallel_map``/``ThreadPoolExecutor`` workers
@@ -153,6 +154,20 @@ _INVALID_LOCATION_SUBSTRINGS = (
     "location_id refers to a google cloud region",
 )
 
+# Patterns that indicate the API explicitly does not support the ``locations/-``
+# aggregation wildcard.  Distinct from generic invalid-location 400s (which are
+# per-location and skipped silently) -- these warrant a per-region retry.
+_WILDCARD_REJECTION_SUBSTRINGS = (
+    "not a valid location",    # Cloud Tasks / Scheduler: "Location '-' is not a valid location"
+    "unsupported location: -", # Service Directory
+    "unexpected location: -",  # Cloud Composer
+    "location '-'",            # KMS: "The request concerns location '-' …"
+    "/locations/-",            # Artifact Registry: "Invalid project name: …/locations/-"
+)
+
+#: Sentinel returned when ``locations/-`` is rejected; caller should retry per-region.
+WILDCARD_NOT_SUPPORTED = "Wildcard Not Supported"
+
 
 _STANDARD_ARGUMENT_SPECS = {
     "iam": {
@@ -255,6 +270,8 @@ def handle_service_error(
             print(f"{UtilityTools.YELLOW}[*] Billing disabled for project {project_id or resource_name}; "
                   f"skipping remaining locations for {api_name}.{UtilityTools.RESET}")
             return "Not Enabled" if return_not_enabled else None
+        if any(s.lower() in msg for s in _WILDCARD_REJECTION_SUBSTRINGS):
+            return WILDCARD_NOT_SUPPORTED  # wildcard not supported; caller retries per-region
         if any(s.lower() in msg for s in _INVALID_LOCATION_SUBSTRINGS):
             return None  # silently skip; multi-region location not supported by this resource type
     # A 401 is an authentication failure (bad/revoked/expired credential), not a server error --
@@ -388,9 +405,13 @@ def _classify_rest_failure(
         message = ""
 
     lowered = message.lower()
-    if any(token in lowered for token in ("api not enabled", "disabled", "has not been used")):
+    if is_api_disabled_error(message) or any(s.lower() in lowered for s in _BILLING_DISABLED_SUBSTRINGS):
         UtilityTools.print_403_api_disabled(service_label, project_id)
         return "Not Enabled"
+
+    if response.status_code == 400:
+        if any(s.lower() in lowered for s in _WILDCARD_REJECTION_SUBSTRINGS):
+            return WILDCARD_NOT_SUPPORTED
 
     if response.status_code in (401, 403):
         UtilityTools.print_403_api_denied(api_name, resource_name=resource_name)
@@ -743,7 +764,13 @@ def parse_csv_file_args(csv_value: str | None = None, file_path: str | None = No
     file_entries: list[str] = []
     filepath = str(file_path or "").strip()
     if filepath:
-        with open(filepath, encoding="utf-8") as handle:
+        try:
+            handle_ctx = open(filepath, encoding="utf-8")
+        except FileNotFoundError:
+            raise ValueError(f"File not found: {filepath!r}. Check the path and try again.")
+        except OSError as exc:
+            raise ValueError(f"Could not open {filepath!r}: {exc}")
+        with handle_ctx as handle:
             for raw_line in handle:
                 line = raw_line.strip()
                 if not line or line.startswith("#"):

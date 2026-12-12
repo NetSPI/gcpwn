@@ -144,6 +144,9 @@ def test_every_edge_has_at_least_one_permission():
         for group in rule.get("requires") or []:
             if isinstance(group, dict):
                 perms.extend(group.get("permissions") or [])
+        # requires_all / requires_any are flat permission lists (not nested in requires groups)
+        perms.extend(rule.get("requires_all") or [])
+        perms.extend(rule.get("requires_any") or [])
         if not perms:
             offenders.append(name)
     assert not offenders, f"edges name no permissions at all (can never match): {sorted(set(offenders))}"

@@ -8,17 +8,24 @@ from gcpwn.core.output_paths import compact_filename_component
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.action_recording import record_permissions
 from gcpwn.core.utils.iam_permissions import permissions_with_prefixes
+from google.cloud import artifactregistry_v1
+
 from gcpwn.core.utils.module_helpers import (
     extract_location_from_resource_name,
     extract_path_tail,
     extract_project_id_from_resource,
+    gapic_list_locations,
     region_resolver_for,
 )
 from gcpwn.core.utils.serialization import resource_name_from_row
 from gcpwn.core.utils.service_runtime import CLOUD_PLATFORM_SCOPE as _SHARED_CLOUD_PLATFORM_SCOPE, DownloadBudget, bearer_headers, handle_service_error, lazy_download_budget
 
 
-resolve_regions = region_resolver_for("artifactregistry", ("artifactregistry", "v1"))
+# Tier 2→3: native GAPIC list_locations (confirmed); falls back to static list
+resolve_regions = region_resolver_for(
+    "artifactregistry",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(artifactregistry_v1.ArtifactRegistryClient, creds, pid),
+)
 
 
 def _normalize_repository_row(row: dict[str, Any]) -> dict[str, Any]:

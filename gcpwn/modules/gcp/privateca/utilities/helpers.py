@@ -4,10 +4,11 @@ from google.cloud.security import privateca_v1
 
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.iam_permissions import permissions_with_prefixes
-from gcpwn.core.utils.module_helpers import extract_path_segment, resolve_regions_args
+from gcpwn.core.utils.module_helpers import extract_path_segment, wildcard_resolver_for
 
 
-resolve_locations = resolve_regions_args
+# Tier 1: locations/- confirmed supported (live-tested)
+resolve_locations = wildcard_resolver_for("privateca", ("privateca", "v1"))
 
 
 class PrivateCAPoolsResource(GcpListResource):

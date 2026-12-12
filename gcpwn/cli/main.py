@@ -84,12 +84,21 @@ def create_workspace_flow(
             )
 
 
+def _workspace_exit_num(workspaces: List[Tuple[int, str]]) -> int:
+    """Exit menu number: one above the highest workspace ID so it never collides with a real ID.
+
+    Using len(workspaces)+1 breaks when IDs are non-contiguous after deletions (e.g. IDs
+    [1,2,4] with 3 workspaces would show [4] for both a real workspace and the Exit option).
+    """
+    return max((idx for idx, _ in workspaces), default=0) + 1
+
+
 def list_workspaces(workspaces: List[Tuple[int, str]]) -> None:
     print("[*] Found existing sessions:")
     print("  [0] New session")
     for idx, name in workspaces:
         print(f"  [{idx}] {name}")
-    print(f"  [{len(workspaces) + 1}] exit")
+    print(f"  [{_workspace_exit_num(workspaces)}] exit")
 
 
 def choose_workspace(
@@ -105,6 +114,7 @@ def choose_workspace(
     """
     from gcpwn.cli.workspace_instructions import workspace_instructions
 
+    exit_num = _workspace_exit_num(workspaces)
     list_workspaces(workspaces)
     while True:
         try:
@@ -116,7 +126,7 @@ def choose_workspace(
     if option == 0:
         create_workspace_flow(dc, startup_silent=startup_silent)
         return
-    if option == len(workspaces) + 1:
+    if option == exit_num:
         raise SystemExit(0)
 
     workspace_name = dc.get_workspace(option, columns="name")
@@ -314,6 +324,33 @@ class PassthroughSession:
         save_payload["workspace_id"] = self.workspace_id
         self.data_master.save_service_row(table_name, save_payload, **save_kwargs)
 
+    def get_session_data(self, table_name, columns="*", conditions=None, *, where=None, params=None):
+        """Read session-DB rows scoped to this workspace (mirrors SessionUtility.get_session_data).
+
+        Passthrough runs have no live credential, so session tables will typically be empty.
+        Returns [] rather than raising so callers like iam_simplifier gracefully skip
+        inferred-permission expansion.
+        """
+        scope = dict(where or {})
+        scope["workspace_id"] = self.workspace_id
+        if not table_name:
+            return []
+        try:
+            return self.data_master.select_rows(
+                str(table_name),
+                db="session",
+                columns=columns,
+                conditions=conditions,
+                params=params,
+                where=scope,
+            )
+        except Exception:
+            return []
+
+    def get_actions(self, credname=None, include_provenance=False):
+        """No-op: passthrough runs have no credential actions to return."""
+        return []
+
     def insert_actions(self, *args, **kwargs):
         """No-op: passthrough runs have no credential, so there are no permissions to record."""
         return None
@@ -456,10 +493,11 @@ def run_unauth_module_passthrough(module_name: str, module_args: list[str], *, p
         workspace_name=workspace_name,
         project_id=project_id,
     )
+    import sys as _sys
     if session.project_id:
-        print(f"[*] Passthrough project context: {session.project_id}")
-    print(f"[*] Passthrough workspace: {workspace_name} (id={workspace_id})")
-    print(f"[*] Running unauth module: {module_import_path}")
+        _sys.stderr.write(f"[*] Passthrough project context: {session.project_id}\n")
+    _sys.stderr.write(f"[*] Passthrough workspace: {workspace_name} (id={workspace_id})\n")
+    _sys.stderr.write(f"[*] Running unauth module: {module_import_path}\n")
     try:
         result = interact_with_module(session, module_import_path, cleaned_args)
         return 0 if result == 0 else 1

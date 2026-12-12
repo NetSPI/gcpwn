@@ -129,6 +129,88 @@ def call_rest_test_iam_permissions(
     ]
 
 
+def gapic_test_iam_permissions_with_client(
+    *,
+    client: Any,
+    resource_id: str,
+    permissions: Iterable[str],
+    api_name: str,
+    service_label: str,
+    resource_type: str,
+    action_dict: Any = None,
+    fallback_project: str = "",
+) -> list[str]:
+    """GAPIC-based testIamPermissions that records evidence.
+
+    Convenience wrapper for resource classes whose GAPIC client exposes
+    ``test_iam_permissions`` but which cannot use the base
+    ``GcpListResource.test_iam_permissions`` directly (e.g. Dataproc, whose
+    client is per-region). The caller supplies the already-resolved ``client``.
+    """
+    if not permissions or not resource_id:
+        return []
+    from gcpwn.core.utils.action_recording import record_permissions
+    from gcpwn.core.utils.module_helpers import extract_project_id_from_resource
+    granted = call_test_iam_permissions(
+        client=client,
+        resource_name=resource_id,
+        permissions=permissions,
+        api_name=api_name,
+        service_label=service_label,
+    )
+    if granted:
+        project_id = extract_project_id_from_resource(resource_id, fallback_project=fallback_project)
+        record_permissions(
+            action_dict,
+            permissions=granted,
+            project_id=project_id,
+            resource_type=resource_type,
+            resource_label=resource_id,
+        )
+    return granted
+
+
+def rest_test_iam_permissions(
+    *,
+    session: Any,
+    resource_id: str,
+    permissions: Iterable[str],
+    base_url: str,
+    api_name: str,
+    service_label: str,
+    resource_type: str,
+    action_dict: Any = None,
+    fallback_project: str = "",
+) -> list[str]:
+    """REST-based testIamPermissions for services whose GAPIC client lacks the method.
+
+    Builds ``{base_url}/{resource_id}:testIamPermissions``, posts the permission
+    list, records any granted permissions with ``test_iam_permissions`` provenance,
+    and returns the granted list (empty on any error).
+    """
+    if not permissions or not resource_id:
+        return []
+    from gcpwn.core.utils.service_runtime import get_bearer_token
+    from gcpwn.core.utils.action_recording import record_permissions
+    from gcpwn.core.utils.module_helpers import extract_project_id_from_resource
+    token = get_bearer_token(session)
+    granted = call_rest_test_iam_permissions(
+        token=token,
+        url=f"{base_url}/{resource_id}:testIamPermissions",
+        permissions=permissions,
+    )
+    if granted:
+        project_id = extract_project_id_from_resource(resource_id, fallback_project=fallback_project)
+        record_permissions(
+            action_dict,
+            permissions=granted,
+            project_id=project_id,
+            resource_type=resource_type,
+            resource_label=resource_id,
+        )
+    return granted
+
+
 def call_discovery_test_iam_permissions(
     *,
     session: Any,

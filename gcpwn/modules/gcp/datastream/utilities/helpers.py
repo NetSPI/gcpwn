@@ -8,12 +8,11 @@ from gcpwn.core.resource import GcpListResource
 from gcpwn.core.output_paths import compact_filename_component
 from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
-    region_resolver_for,
+    wildcard_resolver_for,
 )
 
-resolve_locations = region_resolver_for("datastream", ("datastream", "v1"))
-
-
+# Tier 1: locations/- confirmed supported (live-tested)
+resolve_locations = wildcard_resolver_for("datastream", ("datastream", "v1"))
 def _ds():
     try:
         from google.cloud import datastream_v1  # type: ignore

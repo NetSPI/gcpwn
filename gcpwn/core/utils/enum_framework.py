@@ -34,6 +34,7 @@ from gcpwn.core.utils.service_runtime import (
     print_missing_dependency,
     process_with_progress,
     resolve_selected_components,
+    WILDCARD_NOT_SUPPORTED,
 )
 
 # Scope modes
@@ -95,6 +96,9 @@ class Component:
     manual_template: tuple | None = None            # name_from_input template; None => tokens are full names
     manual_error: str | None = None                 # error message for a malformed token
     manual_help: str | None = None
+    # Per-component location resolver: overrides the module-level region_resolver for this component only.
+    # Useful when different resource types in the same module support different location wildcards.
+    region_resolver: Any = None
 
 
 def component_args(components: Sequence[Component]) -> list[tuple[str, str]]:
@@ -390,7 +394,8 @@ def run_components(
             def _safe_nested_list(parent_name: str) -> tuple:
                 try:
                     return (parent_name, resource.list(parent=parent_name, action_dict=scope_actions, **nested_extra))
-                except Exception:
+                except Exception as exc:
+                    UtilityTools.print_500(parent_name, component.title, exc)
                     return (parent_name, None)
 
             listed_by_parent = parallel_map(
@@ -411,17 +416,52 @@ def run_components(
                 locations = ["global"]
             elif component.locations is not None:
                 locations = list(component.locations)
+            elif component.region_resolver is not None:
+                locations = list(component.region_resolver(session, args))
             elif region_resolver is not None:
                 locations = list(region_resolver(session, args))
             else:
                 locations = ["global"]
             scoped_extra = _list_kwargs(component, args)
+
+            def _list_location(location):
+                return resource.list(project_id=project_id, location=location, action_dict=scope_actions, **scoped_extra)
+
             listed_by_location = map_regions_with_disabled_short_circuit(
                 locations,
-                lambda location: resource.list(project_id=project_id, location=location, action_dict=scope_actions, **scoped_extra),
+                _list_location,
                 threads=threads,
             )
+
+            # If the wildcard was unexpectedly rejected, log a warning and retry per-region.
+            # This is NOT a normal code path — it means the service's tier assignment is wrong.
+            # Services assigned Tier 1 (WildcardResolver) were live-tested; a rejection here
+            # means the API behaviour changed or the test environment was atypical.
+            _effective_resolver = component.region_resolver or region_resolver
+            if (
+                locations == ["-"]
+                and listed_by_location
+                and listed_by_location[0][1] == WILDCARD_NOT_SUPPORTED
+                and _effective_resolver is not None
+                and hasattr(_effective_resolver, "fallback")
+            ):
+                UtilityTools.print_error(
+                    f"[!] WARNING: wildcard location (locations/-) unexpectedly rejected for "
+                    f"'{component.title}'. Service was assigned Tier 1 (confirmed wildcard support) "
+                    f"but the API rejected it. Falling back to per-region enumeration. "
+                    f"Check that this service still supports locations/- and update its resolver."
+                )
+                fallback_locations = list(_effective_resolver.fallback(session, args))
+                if fallback_locations and fallback_locations != ["-"]:
+                    listed_by_location = map_regions_with_disabled_short_circuit(
+                        fallback_locations,
+                        _list_location,
+                        threads=threads,
+                    )
+
             for location, listed in listed_by_location:
+                if listed == WILDCARD_NOT_SUPPORTED:
+                    continue  # wildcard rejected with no fallback available; skip
                 batch = _process_listed(listed, resource, component, args, api_actions, iam_actions)
                 if batch:
                     if component.persist:

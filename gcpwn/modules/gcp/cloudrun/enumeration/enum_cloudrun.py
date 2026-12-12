@@ -12,6 +12,7 @@ from gcpwn.modules.gcp.cloudrun.utilities.helpers import (
     CloudRunWorkerPoolRevisionsResource,
     CloudRunWorkerPoolsResource,
     resolve_regions,
+    resolve_regions_services,
 )
 
 
@@ -21,7 +22,8 @@ COMPONENTS = [
               manual_id_arg="service_ids",
               manual_template=("projects", "{project_id}", "locations", 0, "services", 1),
               manual_error="Invalid service ID format. Use LOCATION/SERVICE_ID or projects/PROJECT_ID/locations/LOCATION/services/SERVICE_ID.",
-              manual_help="Service IDs as LOCATION/SERVICE_ID or full resource names."),
+              manual_help="Service IDs as LOCATION/SERVICE_ID or full resource names.",
+              region_resolver=resolve_regions_services),
     Component("jobs", CloudRunJobsResource, "Cloud Run Jobs", "Jobs",
               help_text="Enumerate Cloud Run jobs", scope=REGION,
               manual_id_arg="job_ids",

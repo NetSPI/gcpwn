@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 
 from gcpwn.core.console import UtilityTools
 from gcpwn.core.utils.action_recording import has_recorded_actions
@@ -240,14 +241,17 @@ def run_module(user_args, session, dependency=False):
         args.access_keys_file = None
 
     # --blob-names filters the NESTED blob children before save/summary.
-    for component in COMPONENTS:
-        if component.key == "blobs":
-            component.enrich_fn = _blob_name_filter(blob_name_inputs)
+    # Build a per-invocation component list so the shared module-level COMPONENTS is never
+    # mutated (would cause a race condition under --parallel-services).
+    local_components = [
+        replace(c, enrich_fn=_blob_name_filter(blob_name_inputs)) if c.key == "blobs" else c
+        for c in COMPONENTS
+    ]
 
     discovered: dict = {}
     if selected["hmac_keys"] or selected["buckets"] or selected["blobs"]:
         discovered = run_components(
-            session, args, components=COMPONENTS, column_name="storage_actions_allowed",
+            session, args, components=local_components, column_name="storage_actions_allowed",
             credname_override=hmac_action_crednames, module_name="enum_cloudstorage",
         )
 

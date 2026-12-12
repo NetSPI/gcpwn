@@ -1491,6 +1491,21 @@ class CommandProcessor:
             "firestore_actions_allowed": "Firestore",
             "service_account_actions_allowed": "Service Accounts",
             "secret_actions_allowed": "Secret Manager",
+            "bigquery_actions_allowed": "BigQuery",
+            "dataproc_actions_allowed": "Dataproc",
+            "gkehub_actions_allowed": "GKE Hub",
+            "agentplatform_actions_allowed": "Agent Platform (Vertex AI)",
+            "memorystore_actions_allowed": "Memorystore",
+            "artifactregistry_actions_allowed": "Artifact Registry",
+            "cloudrun_actions_allowed": "Cloud Run",
+            "pubsub_actions_allowed": "Pub/Sub",
+            "kms_actions_allowed": "Cloud KMS",
+            "spanner_actions_allowed": "Spanner",
+            "bigtable_actions_allowed": "Bigtable",
+            "cloudtasks_actions_allowed": "Cloud Tasks",
+            "cloudscheduler_actions_allowed": "Cloud Scheduler",
+            "clouddeploy_actions_allowed": "Cloud Deploy",
+            "gke_actions_allowed": "GKE",
         }
         return labels.get(action_column, action_column.replace("_", " ").title())
 
@@ -2582,7 +2597,11 @@ class CommandProcessor:
         role_member, roles_and_assets = None, None
         email = str(cred_record.get("email") or self.session.email or "").strip()
         if email:
-            all_auth_binding = self.session.get_data("member_permissions_summary", conditions = f"member = \"user:{email}\" OR member = \"serviceAccount:{email}\"")
+            all_auth_binding = self.session.get_data(
+                "member_permissions_summary",
+                conditions="member = ? OR member = ?",
+                params=(f"user:{email}", f"serviceAccount:{email}"),
+            )
       
             if all_auth_binding:
                 if all_auth_binding[0]["crednames"] and credname in all_auth_binding[0]["crednames"]:

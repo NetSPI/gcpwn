@@ -6,6 +6,7 @@ from google.api_core.client_options import ClientOptions
 from google.cloud import dataproc_v1
 
 from gcpwn.core.resource import GcpListResource
+from gcpwn.core.utils.iam_permissions import gapic_test_iam_permissions_with_client, permissions_with_prefixes
 from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
     extract_path_tail,
@@ -67,6 +68,8 @@ class DataprocClustersResource(_DataprocRegionalResource):
     ACTION_RESOURCE_TYPE = "clusters"
     LIST_PERMISSION = "dataproc.clusters.list"
     GET_PERMISSION = "dataproc.clusters.get"
+    TEST_IAM_API_NAME = "dataproc.clusters.testIamPermissions"
+    TEST_IAM_PERMISSIONS = permissions_with_prefixes("dataproc.clusters.")
     ID_FIELD = "cluster_name"
     CLIENT_CLASS = dataproc_v1.ClusterControllerClient
 
@@ -80,6 +83,20 @@ class DataprocClustersResource(_DataprocRegionalResource):
         if not row.get("name"):
             row["name"] = str(row.get("cluster_name", "") or "")
         return row
+
+    def test_iam_permissions(self, *, resource_id: str, action_dict=None) -> list[str]:
+        # Dataproc uses per-region clients; self.client=None, so resolve the client here.
+        region = _region_of(resource_id)
+        return gapic_test_iam_permissions_with_client(
+            client=self._client_for_region(region),
+            resource_id=resource_id,
+            permissions=self.TEST_IAM_PERMISSIONS,
+            api_name=self.TEST_IAM_API_NAME,
+            service_label=self.SERVICE_LABEL,
+            resource_type=self.ACTION_RESOURCE_TYPE,
+            action_dict=action_dict,
+            fallback_project=self._fallback_project(),
+        )
 
     def _extra_save_fields(self, raw):
         gce = ((raw.get("config") or {}).get("gce_cluster_config")) or {}
@@ -102,8 +119,23 @@ class DataprocBatchesResource(_DataprocRegionalResource):
     ACTION_RESOURCE_TYPE = "batches"
     LIST_PERMISSION = "dataproc.batches.list"
     GET_PERMISSION = "dataproc.batches.get"
+    TEST_IAM_API_NAME = "dataproc.batches.testIamPermissions"
+    TEST_IAM_PERMISSIONS = permissions_with_prefixes("dataproc.batches.")
     ID_FIELD = "batch_id"
     CLIENT_CLASS = dataproc_v1.BatchControllerClient
+
+    def test_iam_permissions(self, *, resource_id: str, action_dict=None) -> list[str]:
+        region = _region_of(resource_id)
+        return gapic_test_iam_permissions_with_client(
+            client=self._client_for_region(region),
+            resource_id=resource_id,
+            permissions=self.TEST_IAM_PERMISSIONS,
+            api_name=self.TEST_IAM_API_NAME,
+            service_label=self.SERVICE_LABEL,
+            resource_type=self.ACTION_RESOURCE_TYPE,
+            action_dict=action_dict,
+            fallback_project=self._fallback_project(),
+        )
 
     def _list_items(self, parent, **_):
         return self._client_for_region(_region_of(parent)).list_batches(parent=parent)
@@ -149,8 +181,23 @@ class DataprocWorkflowTemplatesResource(_DataprocRegionalResource):
     ACTION_RESOURCE_TYPE = "workflowTemplates"
     LIST_PERMISSION = "dataproc.workflowTemplates.list"
     GET_PERMISSION = "dataproc.workflowTemplates.get"
+    TEST_IAM_API_NAME = "dataproc.workflowTemplates.testIamPermissions"
+    TEST_IAM_PERMISSIONS = permissions_with_prefixes("dataproc.workflowTemplates.")
     ID_FIELD = "template_id"
     CLIENT_CLASS = dataproc_v1.WorkflowTemplateServiceClient
+
+    def test_iam_permissions(self, *, resource_id: str, action_dict=None) -> list[str]:
+        region = _region_of(resource_id)
+        return gapic_test_iam_permissions_with_client(
+            client=self._client_for_region(region),
+            resource_id=resource_id,
+            permissions=self.TEST_IAM_PERMISSIONS,
+            api_name=self.TEST_IAM_API_NAME,
+            service_label=self.SERVICE_LABEL,
+            resource_type=self.ACTION_RESOURCE_TYPE,
+            action_dict=action_dict,
+            fallback_project=self._fallback_project(),
+        )
 
     def _list_items(self, parent, **_):
         return self._client_for_region(_region_of(parent)).list_workflow_templates(parent=parent)

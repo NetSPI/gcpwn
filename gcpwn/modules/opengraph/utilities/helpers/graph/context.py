@@ -50,11 +50,11 @@ class OpenGraphBuildOptions:
     # on large graphs. Default False: the graph (nodes/edges/pe-flags) is byte-identical because
     # edge/node emission and bindings_with_direct_dangerous_edges are computed independently.
     build_aggregation: bool = False
-    # Skip resource-metadata pre-condition checks (resource_metadata_require flags such as
-    # is_cf_build_capable / is_im_sa_capable) and target_requires_permissions filters.
-    # Useful during pentests or when enumeration was limited and the data needed to confirm
-    # the prereq was not collected.  May produce edges that are not exploitable in practice.
-    ignore_prereqs: bool = False
+    # Opt-in edge pre-condition enforcement. Recognized tokens: 'all' (enforce everything),
+    # 'resource-metadata' (resource_metadata_require node flags), 'target-perms'
+    # (target_requires_permissions SA checks), 'service-agent' (service_agent_requirements).
+    # Empty frozenset (default) = skip all checks; pass tokens to enforce specific ones.
+    add_context: "frozenset[str]" = frozenset()
 
 
 def _build_hierarchy_data(
@@ -305,6 +305,7 @@ class OpenGraphBuildContext:
             cloudrun_worker_pools_rows=self.rows("cloudrun_worker_pools"),
             cloudrun_job_executions_rows=self.rows("cloudrun_job_executions"),
             cloudcomposer_environments_rows=self.rows("cloudcomposer_environments"),
+            cloudscheduler_jobs_rows=self.rows("cloudscheduler_jobs"),
         )
         return self._scope_resource_indexes_cache
 

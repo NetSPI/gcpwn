@@ -9,12 +9,9 @@ from gcpwn.core.utils.iam_permissions import permissions_with_prefixes
 from gcpwn.core.utils.service_runtime import bearer_headers, get_bearer_token, rest_call
 from gcpwn.core.utils.module_helpers import (
     extract_path_tail,
-    static_locations,
 )
 
 _INT_BASE = "https://integrations.googleapis.com/v1"
-
-_DEFAULT_REGIONS = static_locations("applicationintegration")
 
 _INT_LIST_PERMISSION = "integrations.integrations.list"
 _INT_PERMISSIONS = tuple(permissions_with_prefixes("integrations.integrations."))

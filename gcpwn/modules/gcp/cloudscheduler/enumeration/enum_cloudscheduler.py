@@ -10,8 +10,7 @@ from gcpwn.modules.gcp.cloudscheduler.utilities.helpers import (
 
 COMPONENTS = [
     Component("jobs", CloudSchedulerJobsResource, "Cloud Scheduler Jobs", "Jobs",
-              help_text="Enumerate Cloud Scheduler jobs", scope=REGION,
-              supports_iam=False,
+              help_text="Enumerate Cloud Scheduler jobs", scope=REGION, supports_iam=False,
               manual_id_arg="job_ids",
               manual_template=("projects", "{project_id}", "locations", 0, "jobs", 1),
               manual_error="Invalid job ID format. Use LOCATION/JOB_ID or projects/PROJECT_ID/locations/LOCATION/jobs/JOB_ID.",

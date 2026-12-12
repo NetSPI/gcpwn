@@ -12,12 +12,9 @@ from gcpwn.core.utils.service_runtime import bearer_headers, get_bearer_token
 from gcpwn.core.utils.module_helpers import (
     extract_path_tail,
     extract_project_id_from_resource,
-    static_locations,
 )
 
 _CONN_BASE = "https://connectors.googleapis.com/v1"
-
-_DEFAULT_REGIONS = static_locations("connectors")
 
 _CONN_LIST_PERMISSION = "connectors.connections.list"
 _CONN_PERMISSIONS = tuple(permissions_with_prefixes("connectors.connections."))

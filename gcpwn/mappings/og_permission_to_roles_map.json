@@ -137,6 +137,11 @@
     "roles/visualinspection.serviceAgent",
     "roles/writer"
   ],
+  "aiplatform.notebookExecutionJobs.create": [
+    "roles/aiplatform.admin",
+    "roles/aiplatform.user",
+    "roles/notebooks.admin"
+  ],
   "aiplatform.notebookRuntimeTemplates.apply": [
     "roles/aiplatform.admin"
   ],
@@ -277,6 +282,13 @@
     "roles/admin",
     "roles/apigateway.admin",
     "roles/iam.securityAdmin",
+    "roles/owner"
+  ],
+  "apigee.deployments.create": [
+    "roles/admin",
+    "roles/apigee.admin",
+    "roles/apigee.deployer",
+    "roles/apigee.environmentAdmin",
     "roles/owner"
   ],
   "apigee.deployments.setIamPolicy": [
@@ -720,6 +732,7 @@
     "roles/reader",
     "roles/retail.serviceAgent",
     "roles/visionai.serviceAgent",
+    "roles/wiz.dataSecurityScanner",
     "roles/writer"
   ],
   "bigquery.tables.setIamPolicy": [
@@ -849,6 +862,7 @@
     "roles/clouddeploymentmanager.serviceAgent",
     "roles/clouddeploy.serviceAgent",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/composer.worker",
     "roles/configdelivery.serviceAgent",
     "roles/dataflow.admin",
@@ -875,6 +889,7 @@
     "roles/cloudconfig.serviceAgent",
     "roles/clouddeploy.serviceAgent",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/composer.worker",
     "roles/configdelivery.serviceAgent",
     "roles/dataflow.admin",
@@ -1008,6 +1023,7 @@
     "roles/cloudfunctions.editor",
     "roles/cloudfunctions.invoker",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/contentwarehouse.serviceAgent",
     "roles/dialogflow.serviceAgent",
     "roles/editor",
@@ -1133,6 +1149,15 @@
     "roles/integrations.serviceAgent",
     "roles/kuberun.eventsControlPlaneServiceAgent",
     "roles/owner",
+    "roles/writer"
+  ],
+  "cloudscheduler.jobs.get": [
+    "roles/admin",
+    "roles/cloudscheduler.admin",
+    "roles/cloudscheduler.viewer",
+    "roles/editor",
+    "roles/owner",
+    "roles/viewer",
     "roles/writer"
   ],
   "cloudscheduler.jobs.update": [
@@ -1457,6 +1482,7 @@
     "roles/aiplatform.colabServiceAgent",
     "roles/aiplatform.serviceAgent",
     "roles/appengineflex.serviceAgent",
+    "roles/assuredworkloads.monitoringServiceAgent",
     "roles/auditmanager.serviceAgent",
     "roles/backupdr.computeEngineOperator",
     "roles/backupdr.serviceAgent",
@@ -1470,12 +1496,16 @@
     "roles/composer.serviceAgent",
     "roles/compute.admin",
     "roles/compute.editor",
+    "roles/compute.folderVmExtensionPolicyAdmin",
+    "roles/compute.folderVmExtensionPolicyViewer",
     "roles/compute.instanceAdmin",
     "roles/compute.instanceAdmin.v1",
     "roles/compute.instanceGroupManagerServiceAgent",
     "roles/compute.loadBalancerAdmin",
     "roles/compute.networkAdmin",
     "roles/compute.networkViewer",
+    "roles/compute.orgVmExtensionPolicyAdmin",
+    "roles/compute.orgVmExtensionPolicyViewer",
     "roles/compute.osAdminLogin",
     "roles/compute.osLogin",
     "roles/compute.serviceAgent",
@@ -1523,6 +1553,7 @@
     "roles/viewer",
     "roles/vmmigration.serviceAgent",
     "roles/vpcaccess.serviceAgent",
+    "roles/wiz.cloudInventoryViewer",
     "roles/workstations.serviceAgent",
     "roles/writer"
   ],
@@ -2418,6 +2449,14 @@
     "roles/owner",
     "roles/writer"
   ],
+  "datafusion.instances.runtime": [
+    "roles/admin",
+    "roles/datafusion.admin",
+    "roles/datafusion.runner",
+    "roles/editor",
+    "roles/owner",
+    "roles/writer"
+  ],
   "datafusion.instances.setIamPolicy": [
     "roles/admin",
     "roles/datafusion.admin",
@@ -2461,6 +2500,13 @@
     "roles/owner"
   ],
   "datapipelines.pipelines.create": [
+    "roles/admin",
+    "roles/datapipelines.admin",
+    "roles/editor",
+    "roles/owner",
+    "roles/writer"
+  ],
+  "datapipelines.pipelines.run": [
     "roles/admin",
     "roles/datapipelines.admin",
     "roles/editor",
@@ -2539,6 +2585,7 @@
     "roles/datacatalog.admin",
     "roles/datacatalog.entryGroupOwner",
     "roles/dataplex.catalogAdmin",
+    "roles/dataplex.contentAdmin",
     "roles/dataplex.entryGroupOwner",
     "roles/iam.securityAdmin",
     "roles/owner"
@@ -2829,6 +2876,8 @@
   ],
   "dns.managedZones.setIamPolicy": [
     "roles/admin",
+    "roles/dns.admin",
+    "roles/iam.networkAdmin",
     "roles/iam.securityAdmin",
     "roles/owner"
   ],
@@ -3170,6 +3219,7 @@
     "roles/clouddeploymentmanager.serviceAgent",
     "roles/clouddeploy.serviceAgent",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/cloudtpu.serviceAgent",
     "roles/composer.serviceAgent",
     "roles/compute.instanceGroupManagerServiceAgent",
@@ -3208,7 +3258,6 @@
     "roles/writer"
   ],
   "iam.serviceAccounts.getAccessToken": [
-    "roles/aiplatform.customCodeServiceAgent",
     "roles/aiplatform.extensionServiceAgent",
     "roles/aiplatform.serviceAgent",
     "roles/apigateway.serviceAgent",
@@ -3222,6 +3271,7 @@
     "roles/cloudconfig.serviceAgent",
     "roles/clouddeploy.serviceAgent",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/cloudscheduler.serviceAgent",
     "roles/cloudtasks.serviceAgent",
     "roles/composer.serviceAgent",
@@ -3242,7 +3292,6 @@
     "roles/workflows.serviceAgent"
   ],
   "iam.serviceAccounts.getOpenIdToken": [
-    "roles/aiplatform.customCodeServiceAgent",
     "roles/aiplatform.extensionServiceAgent",
     "roles/aiplatform.serviceAgent",
     "roles/apigateway.serviceAgent",
@@ -3250,6 +3299,7 @@
     "roles/appengine.serviceAgent",
     "roles/cloudbuild.serviceAgent",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/cloudscheduler.serviceAgent",
     "roles/cloudtasks.serviceAgent",
     "roles/composer.serviceAgent",
@@ -3266,7 +3316,6 @@
     "roles/workflows.serviceAgent"
   ],
   "iam.serviceAccounts.implicitDelegation": [
-    "roles/aiplatform.customCodeServiceAgent",
     "roles/compute.serviceAgent",
     "roles/connectors.serviceAgent",
     "roles/dataflow.serviceAgent",
@@ -3285,10 +3334,10 @@
     "roles/owner"
   ],
   "iam.serviceAccounts.signBlob": [
-    "roles/aiplatform.customCodeServiceAgent",
     "roles/appengineflex.serviceAgent",
     "roles/appengine.serviceAgent",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/dataflow.serviceAgent",
     "roles/iam.serviceAccountTokenCreator",
     "roles/ml.serviceAgent",
@@ -3296,7 +3345,6 @@
     "roles/run.serviceAgent"
   ],
   "iam.serviceAccounts.signJwt": [
-    "roles/aiplatform.customCodeServiceAgent",
     "roles/appengineflex.serviceAgent",
     "roles/compute.serviceAgent",
     "roles/dataflow.serviceAgent",
@@ -3305,8 +3353,16 @@
     "roles/pubsub.serviceAgent",
     "roles/securesourcemanager.serviceAgent"
   ],
-  "iam.workloadIdentityPoolProviders.create": [],
-  "iam.workloadIdentityPools.create": [],
+  "iam.workloadIdentityPoolProviders.create": [
+    "roles/admin",
+    "roles/iam.workloadIdentityPoolAdmin",
+    "roles/owner"
+  ],
+  "iam.workloadIdentityPools.create": [
+    "roles/admin",
+    "roles/iam.workloadIdentityPoolAdmin",
+    "roles/owner"
+  ],
   "iap.tunnel.setIamPolicy": [
     "roles/admin",
     "roles/iam.securityAdmin",
@@ -3515,6 +3571,7 @@
     "roles/admin",
     "roles/iam.networkAdmin",
     "roles/iam.securityAdmin",
+    "roles/networkconnectivity.admin",
     "roles/networkconnectivity.groupAdmin",
     "roles/networkconnectivity.hubAdmin",
     "roles/owner"
@@ -3523,6 +3580,7 @@
     "roles/admin",
     "roles/iam.networkAdmin",
     "roles/iam.securityAdmin",
+    "roles/networkconnectivity.admin",
     "roles/networkconnectivity.hubAdmin",
     "roles/owner"
   ],
@@ -3530,6 +3588,7 @@
     "roles/admin",
     "roles/iam.networkAdmin",
     "roles/iam.securityAdmin",
+    "roles/networkconnectivity.admin",
     "roles/networkconnectivity.hubAdmin",
     "roles/owner"
   ],
@@ -3537,6 +3596,7 @@
     "roles/admin",
     "roles/iam.networkAdmin",
     "roles/iam.securityAdmin",
+    "roles/networkconnectivity.admin",
     "roles/networkconnectivity.hubAdmin",
     "roles/owner"
   ],
@@ -3550,6 +3610,7 @@
     "roles/iam.infrastructureAdmin",
     "roles/iam.networkAdmin",
     "roles/iam.securityAdmin",
+    "roles/networkconnectivity.admin",
     "roles/owner"
   ],
   "networkconnectivity.policyBasedRoutes.setIamPolicy": [
@@ -3562,12 +3623,14 @@
     "roles/iam.infrastructureAdmin",
     "roles/iam.networkAdmin",
     "roles/iam.securityAdmin",
+    "roles/networkconnectivity.admin",
     "roles/owner"
   ],
   "networkconnectivity.spokes.setIamPolicy": [
     "roles/admin",
     "roles/iam.networkAdmin",
     "roles/iam.securityAdmin",
+    "roles/networkconnectivity.admin",
     "roles/networkconnectivity.hubAdmin",
     "roles/networkconnectivity.spokeAdmin",
     "roles/owner"
@@ -3802,6 +3865,7 @@
   "pubsub.subscriptions.setIamPolicy": [
     "roles/admin",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/cloudtpu.serviceAgent",
     "roles/composer.serviceAgent",
     "roles/dataflow.serviceAgent",
@@ -3903,6 +3967,7 @@
     "roles/cloudfunctions.developer",
     "roles/cloudfunctions.editor",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/editor",
     "roles/firebase.admin",
     "roles/firebase.developAdmin",
@@ -3924,6 +3989,7 @@
     "roles/cloudfunctions.developer",
     "roles/cloudfunctions.editor",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/dialogflow.serviceAgent",
     "roles/editor",
     "roles/firebase.admin",
@@ -3971,6 +4037,7 @@
     "roles/cloudfunctions.developer",
     "roles/cloudfunctions.editor",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/editor",
     "roles/firebase.admin",
     "roles/firebase.developAdmin",
@@ -3992,6 +4059,7 @@
     "roles/cloudfunctions.developer",
     "roles/cloudfunctions.editor",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/dialogflow.serviceAgent",
     "roles/editor",
     "roles/firebase.admin",
@@ -4022,6 +4090,7 @@
     "roles/cloudfunctions.developer",
     "roles/cloudfunctions.editor",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/editor",
     "roles/firebase.admin",
     "roles/firebaseapphosting.serviceAgent",
@@ -4055,6 +4124,7 @@
     "roles/cloudfunctions.developer",
     "roles/cloudfunctions.editor",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/editor",
     "roles/firebase.admin",
     "roles/firebaseapphosting.serviceAgent",
@@ -4069,14 +4139,23 @@
     "roles/run.sourceDeveloper",
     "roles/writer"
   ],
+  "run.workerPools.create": [],
   "run.workerpools.create": [
     "roles/admin",
+    "roles/cloudfunctions.admin",
+    "roles/cloudfunctions.developer",
+    "roles/cloudfunctions.editor",
+    "roles/cloudfunctions.serviceAgent",
     "roles/editor",
+    "roles/firebase.admin",
+    "roles/firebase.developAdmin",
     "roles/iam.dataScientist",
+    "roles/iam.devOps",
     "roles/iam.mlEngineer",
     "roles/owner",
     "roles/run.admin",
     "roles/run.developer",
+    "roles/run.editor",
     "roles/run.sourceDeveloper",
     "roles/writer"
   ],
@@ -4097,6 +4176,25 @@
     "roles/owner",
     "roles/run.admin",
     "roles/run.developer",
+    "roles/run.sourceDeveloper",
+    "roles/writer"
+  ],
+  "run.workerpools.update": [
+    "roles/admin",
+    "roles/cloudfunctions.admin",
+    "roles/cloudfunctions.developer",
+    "roles/cloudfunctions.editor",
+    "roles/cloudfunctions.serviceAgent",
+    "roles/editor",
+    "roles/firebase.admin",
+    "roles/firebase.developAdmin",
+    "roles/iam.dataScientist",
+    "roles/iam.devOps",
+    "roles/iam.mlEngineer",
+    "roles/owner",
+    "roles/run.admin",
+    "roles/run.developer",
+    "roles/run.editor",
     "roles/run.sourceDeveloper",
     "roles/writer"
   ],
@@ -4303,6 +4401,7 @@
     "roles/artifactregistry.containerRegistryMigrationAdmin",
     "roles/automlrecommendations.serviceAgent",
     "roles/automl.serviceAgent",
+    "roles/automotivecustomdata.serviceAgent",
     "roles/backupdr.cloudStorageOperator",
     "roles/bigquerymigration.worker",
     "roles/ces.serviceAgent",
@@ -4315,6 +4414,7 @@
     "roles/clouddeploymentmanager.serviceAgent",
     "roles/clouddeploy.serviceAgent",
     "roles/cloudfunctions.serviceAgent",
+    "roles/cloudfunctions.standardServiceAgent",
     "roles/cloudhub.operator",
     "roles/cloudmigration.storageaccess",
     "roles/cloudoptimization.serviceAgent",
@@ -4414,6 +4514,7 @@
     "roles/storage.folderAdmin",
     "roles/storage.legacyObjectOwner",
     "roles/storage.legacyObjectReader",
+    "roles/storage.malwareScannerServiceAgent",
     "roles/storage.objectAdmin",
     "roles/storage.objectUser",
     "roles/storage.objectViewer",
@@ -4422,6 +4523,8 @@
     "roles/vectorsearch.serviceAgent",
     "roles/visionai.serviceAgent",
     "roles/visualinspection.serviceAgent",
+    "roles/wiz.dataSecurityScanner",
+    "roles/wiz.serverlessImageRegistryScanner",
     "roles/writer"
   ],
   "storage.objects.setIamPolicy": [
@@ -4613,14 +4716,6 @@
     "roles/owner",
     "roles/workstations.admin",
     "roles/workstations.policyAdmin"
-  ],
-  "workstations.workstations.start": [
-    "roles/admin",
-    "roles/editor",
-    "roles/owner",
-    "roles/workstations.admin",
-    "roles/workstations.editor",
-    "roles/writer"
   ],
   "workstations.workstations.use": [
     "roles/workstations.user"

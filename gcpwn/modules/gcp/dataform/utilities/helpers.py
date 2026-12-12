@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.iam_permissions import permissions_with_prefixes
-from gcpwn.core.utils.module_helpers import extract_path_segment, region_resolver_for
+from gcpwn.core.utils.module_helpers import extract_path_segment, gapic_list_locations, wildcard_resolver_for
 
 _REPO_PERMISSIONS = tuple(permissions_with_prefixes(
     "dataform.repositories.",
@@ -27,7 +27,18 @@ def _dataform():
     return dataform_v1beta1
 
 
-resolve_locations = region_resolver_for("dataform", ("dataform", "v1beta1"))
+def _dataform_list_locations(creds, pid):
+    # lazy import — google-cloud-dataform is optional
+    try:
+        from google.cloud import dataform_v1beta1
+        return gapic_list_locations(dataform_v1beta1.DataformClient, creds, pid)
+    except ImportError:
+        return []
+
+
+# Tier 1: locations/- confirmed supported (live-tested)
+# Tier 2 fallback: native GAPIC list_locations (confirmed)
+resolve_locations = wildcard_resolver_for("dataform", list_locations_fn=_dataform_list_locations)
 
 
 class DataformRepositoriesResource(GcpListResource):

@@ -2,12 +2,15 @@ from google.cloud import config_v1
 
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.iam_permissions import permissions_with_prefixes
-from gcpwn.core.utils.module_helpers import extract_path_tail, region_resolver_for
+from gcpwn.core.utils.module_helpers import extract_path_tail, gapic_list_locations, wildcard_resolver_for
 
 
-resolve_locations = region_resolver_for("inframanager", ("config", "v1"))
-
-
+# Tier 1: locations/- confirmed supported (live-tested)
+# Tier 2 fallback: native GAPIC list_locations (confirmed)
+resolve_locations = wildcard_resolver_for(
+    "inframanager",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(config_v1.ConfigClient, creds, pid),
+)
 class InfraManagerDeploymentsResource(GcpListResource):
     """List/get Infra Manager deployments via the config_v1 GAPIC client."""
 

@@ -4,10 +4,14 @@ from google.cloud import servicedirectory_v1
 
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.iam_permissions import permissions_with_prefixes
-from gcpwn.core.utils.module_helpers import extract_location_from_resource_name, region_resolver_for
+from gcpwn.core.utils.module_helpers import extract_location_from_resource_name, gapic_list_locations, region_resolver_for
 
 
-resolve_regions = region_resolver_for("servicedirectory", ("servicedirectory", "v1"))
+# Tier 2→3: native GAPIC list_locations (confirmed); falls back to static list
+resolve_regions = region_resolver_for(
+    "servicedirectory",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(servicedirectory_v1.RegistrationServiceClient, creds, pid),
+)
 
 
 def _sd_test_iam(resource: str) -> tuple[str, ...]:

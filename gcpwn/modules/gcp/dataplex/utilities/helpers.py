@@ -2,11 +2,12 @@ from google.cloud import dataplex_v1
 
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.iam_permissions import permissions_with_prefixes
-from gcpwn.core.utils.module_helpers import extract_path_tail, region_resolver_for
+from gcpwn.core.utils.module_helpers import extract_path_tail, wildcard_resolver_for
 
 
-resolve_locations = region_resolver_for("dataplex", ("dataplex", "v1"))
-
+# Tier 1: locations/- confirmed supported (live-tested)
+# Note: DataplexServiceClient.list_locations() returns 404 — fallback uses static list
+resolve_locations = wildcard_resolver_for("dataplex")
 _LAKE_PERMISSIONS = tuple(permissions_with_prefixes(
     "dataplex.lakes.",
     exclude_permissions=["dataplex.lakes.create", "dataplex.lakes.list"],

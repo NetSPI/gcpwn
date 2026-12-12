@@ -145,19 +145,19 @@ def _metadata_only_payload(payload: dict[str, Any] | None, *, nested_key: str | 
 
 
 # Keys in instance metadata that contain executable startup content (not config).
-# Maps key name -> file extension for the saved loot file.
-_USER_DATA_KEYS: dict[str, str] = {
-    "startup-script":               ".sh",
-    "startup-script-url":           ".txt",
-    "user-data":                    ".txt",   # cloud-init
-    "windows-startup-script-cmd":   ".cmd",
-    "windows-startup-script-ps1":   ".ps1",
-    "windows-startup-script-bat":   ".bat",
-    "windows-startup-script-url":   ".txt",
-    "sysprep-specialize-script-ps1": ".ps1",
-    "sysprep-specialize-script-cmd": ".cmd",
-    "sysprep-specialize-script-bat": ".bat",
-}
+# All matched keys are bundled into a single <resource_id>_user_data.json file.
+_USER_DATA_KEYS: frozenset[str] = frozenset({
+    "startup-script",
+    "startup-script-url",
+    "user-data",
+    "windows-startup-script-cmd",
+    "windows-startup-script-ps1",
+    "windows-startup-script-bat",
+    "windows-startup-script-url",
+    "sysprep-specialize-script-ps1",
+    "sysprep-specialize-script-cmd",
+    "sysprep-specialize-script-bat",
+})
 
 
 def _download_user_data_from_items(
@@ -168,28 +168,36 @@ def _download_user_data_from_items(
     items: list[dict],
     subdirs: list[str],
 ) -> list["Path"]:
-    """Extract _USER_DATA_KEYS from a metadata items list and write each to a loot file.
+    """Extract _USER_DATA_KEYS from a metadata items list and write a single JSON loot file.
 
-    Returns the list of Paths written (empty when nothing matched or every value was blank).
+    All matched keys are bundled into one ``<resource_id>_user_data.json`` file so callers
+    can parse the structured output directly.  Returns the written Path in a list, or [] when
+    nothing matched or every value was blank.
     """
-    paths: list[Path] = []
+    collected: dict[str, str] = {}
     for item in items or []:
         key = str(item.get("key") or "").strip()
-        ext = _USER_DATA_KEYS.get(key)
-        if ext is None:
+        if key not in _USER_DATA_KEYS:
             continue
         value = str(item.get("value") or "").strip()
-        if not value:
-            continue
-        dest = _compute_download_path(
-            session,
-            project_id=project_id,
-            filename=f"{resource_id}_{key}{ext}",
-            subdirs=subdirs,
-        )
-        dest.write_text(value, encoding="utf-8")
-        paths.append(dest)
-    return paths
+        if value:
+            collected[key] = value
+    if not collected:
+        return []
+    dest = _compute_download_path(
+        session,
+        project_id=project_id,
+        filename=f"{resource_id}_user_data.json",
+        subdirs=subdirs,
+    )
+    dest.write_text(
+        json.dumps(
+            {"resource_id": resource_id, "project_id": project_id, "metadata": collected},
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    return [dest]
 
 
 # Taken from code snippet at https://cloud.google.com/compute/docs/instances/stop-start-instance
@@ -763,59 +771,7 @@ class CloudComputeDiscoveryResource:
             )
 
 
-CLOUDCOMPUTE_DISCOVERY_RESOURCE_SPECS: tuple[CloudComputeDiscoveryResourceSpec, ...] = (
-    CloudComputeDiscoveryResourceSpec(
-        component_key="region_network_firewall_policies",
-        help_text="Enumerate Compute regional network firewall policies",
-        table_name="cloudcompute_region_network_firewall_policies",
-        summary_columns=("name", "region", "description"),
-        summary_title="Compute Region Network Firewall Policies",
-        primary_resource="Region Network Firewall Policies",
-        collection_name="regionNetworkFirewallPolicies",
-        action_resource_type="region_network_firewall_policies",
-        list_permission="compute.regionFirewallPolicies.list",
-        test_iam_api_name="compute.regionNetworkFirewallPolicies.testIamPermissions",
-        test_iam_permissions=_compute_permissions_with_fallback(
-            "compute.regionFirewallPolicies.",
-            extra_permissions=_manual_compute_iam_permissions("compute.regionFirewallPolicies."),
-        ),
-        location_scope="region",
-        save_extra_builder=_region_extra_builder,
-        get_param_name="firewallPolicy",
-    ),
-    CloudComputeDiscoveryResourceSpec(
-        component_key="service_attachments",
-        help_text="Enumerate Compute service attachments",
-        table_name="cloudcompute_service_attachments",
-        summary_columns=("name", "region", "target_service", "connection_preference"),
-        summary_title="Compute Service Attachments",
-        primary_resource="Service Attachments",
-        collection_name="serviceAttachments",
-        action_resource_type="service_attachments",
-        list_permission="compute.serviceAttachments.list",
-        test_iam_api_name="compute.serviceAttachments.testIamPermissions",
-        test_iam_permissions=_compute_permissions_with_fallback("compute.serviceAttachments."),
-        location_scope="region",
-        save_extra_builder=_region_extra_builder,
-        get_param_name="serviceAttachment",
-    ),
-    CloudComputeDiscoveryResourceSpec(
-        component_key="subnetworks",
-        help_text="Enumerate Compute subnetworks",
-        table_name="cloudcompute_subnetworks",
-        summary_columns=("name", "region", "network", "ip_cidr_range"),
-        summary_title="Compute Subnetworks",
-        primary_resource="Subnetworks",
-        collection_name="subnetworks",
-        action_resource_type="subnetworks",
-        list_permission="compute.subnetworks.list",
-        test_iam_api_name="compute.subnetworks.testIamPermissions",
-        test_iam_permissions=_compute_permissions_with_fallback("compute.subnetworks."),
-        location_scope="region",
-        save_extra_builder=_region_extra_builder,
-        get_param_name="subnetwork",
-    ),
-)
+CLOUDCOMPUTE_DISCOVERY_RESOURCE_SPECS: tuple[CloudComputeDiscoveryResourceSpec, ...] = ()
 
 ########### Compute Instance API Calls
 
@@ -1099,26 +1055,41 @@ class CloudComputeGapicResource:
     def list(self, *, project_id: str, region: str | None = None, zone: str | None = None, action_dict=None):
         try:
             if self.spec.location_scope in ("region", "zone") and not (region or zone):
-                # No explicit location -> sweep every region/zone in ONE aggregatedList call
-                # (restores the pre-fold behavior). Without this the resource silently returns
-                # NOTHING whenever the caller doesn't fan out locations -- e.g. network
-                # attachments (called with no region) and every zonal resource enumerated
-                # without --all-zones. Region-only clients that have no aggregated_list
-                # (region_disks / region_backend_services / region_instant_snapshots) keep
-                # returning [] here -- they genuinely require an explicit region.
+                # No explicit location -> try ONE aggregatedList call first (Tier 1).
+                # If that fails (or client has no aggregated_list), fall back to
+                # per-region/zone enumeration (Tiers 2 & 3).
                 aggregated = getattr(self.client, "aggregated_list", None)
-                if aggregated is None:
-                    return []
                 agg_cls = _aggregated_request_cls_for(self.spec.client_attr)
                 request = (
                     _aggregated_list_request(agg_cls, project=project_id)
                     if agg_cls is not None
                     else {"project": project_id}
                 )
-                rows = _aggregated_items(
-                    aggregated(request=request),
-                    self.spec.component_key,
-                )
+                try:
+                    if aggregated is None:
+                        raise AttributeError("no aggregated_list")
+                    rows = _aggregated_items(
+                        aggregated(request=request),
+                        self.spec.component_key,
+                    )
+                except Exception:
+                    # Tier 2: aggregated_list failed — fan out per region/zone.
+                    # _list_all_compute_regions tries the live Compute RegionsClient first
+                    # (Tier 2), falling back to config_regions_list when that fails.
+                    # Tier 3: if live regions also unavailable, use static service_locations list.
+                    from gcpwn.core.utils.module_helpers import static_locations
+                    locations = _list_all_compute_regions(self.session, project_id=project_id)
+                    if not locations:
+                        locations = static_locations("compute")
+                    loc_kwarg = "region" if self.spec.location_scope == "region" else "zone"
+                    rows = []
+                    for loc in locations:
+                        try:
+                            rows.extend(list(self.client.list(
+                                request={"project": project_id, loc_kwarg: loc}
+                            )))
+                        except Exception:
+                            pass
             else:
                 rows = list(self.client.list(request={"project": project_id, **self._loc_kwargs(region, zone)}))
             record_permissions(action_dict, permissions=self.LIST_PERMISSION, scope_key="project_permissions", scope_label=project_id)
@@ -1190,6 +1161,8 @@ CLOUDCOMPUTE_GAPIC_RESOURCE_SPECS: dict[str, CloudComputeGapicResourceSpec] = {
         "NetworkFirewallPoliciesClient", "compute.firewallPolicies.", "network_firewall_policies", get_param_name="firewall_policy"),
     "network_attachments": _GS("network_attachments", "cloudcompute_network_attachments", ("name", "region", "description"),
         "NetworkAttachmentsClient", "compute.networkAttachments.", "network_attachments", get_param_name="network_attachment", location_scope="region"),
+    "service_attachments": _GS("service_attachments", "cloudcompute_service_attachments", ("name", "region", "target_service", "connection_preference"),
+        "ServiceAttachmentsClient", "compute.serviceAttachments.", "service_attachments", get_param_name="service_attachment", location_scope="region"),
     "node_templates": _GS("node_templates", "cloudcompute_node_templates", ("name", "region", "status", "node_type"),
         "NodeTemplatesClient", "compute.nodeTemplates.", "node_templates", get_param_name="node_template", location_scope="region"),
     "region_backend_services": _GS("region_backend_services", "cloudcompute_region_backend_services", ("name", "region", "protocol", "load_balancing_scheme"),
@@ -1840,10 +1813,10 @@ class CloudComputeInstancesResource:
         return destination if instance_screenshot_b64 else None
 
     def download_user_data(self, *, row: Any, project_id: str, zone: str | None = None) -> list[Path]:
-        """Extract startup-script / user-data keys from instance metadata and save each as a text file.
+        """Extract startup-script / user-data keys from instance metadata and save as JSON.
 
-        Saves files as ``<instance_name>_<key>.<ext>`` under user_data/<zone>/ in the loot output.
-        Returns the list of paths written (empty when the instance has no user-data keys).
+        Saves ``<instance_name>_user_data.json`` under user_data/<zone>/ in the loot output.
+        Returns the written path in a list, or [] when the instance has no user-data keys.
         """
         if _download_budget(self, "_user_data_budget", self.session, label="compute instance user data").exceeded():
             return []

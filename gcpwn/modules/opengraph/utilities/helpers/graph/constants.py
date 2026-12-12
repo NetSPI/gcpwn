@@ -31,7 +31,7 @@ def _as_rule_mapping(value: Any) -> dict[str, dict[str, Any]]:
         name = str(raw_name or "").strip()
         if not name or not isinstance(raw_rule, dict):
             continue
-        if "permissions" in raw_rule or "requires" in raw_rule or "requires_groups" in raw_rule:
+        if "permissions" in raw_rule or "requires" in raw_rule or "requires_groups" in raw_rule or "requires_all" in raw_rule or "requires_any" in raw_rule:
             output[name] = dict(raw_rule)
         else:
             # Service-group sub-dict — recurse one level and merge.
@@ -97,8 +97,9 @@ def load_privilege_escalation_rules(
                 continue
             all_raw.update(_as_rule_mapping(val))
 
-    single_rules = {n: r for n, r in all_raw.items() if not r.get("requires") and not r.get("requires_groups")}
-    multi_rules = {n: r for n, r in all_raw.items() if r.get("requires") or r.get("requires_groups")}
+    _is_multi = lambda r: r.get("requires") or r.get("requires_groups") or r.get("requires_all") or r.get("requires_any")
+    single_rules = {n: r for n, r in all_raw.items() if not _is_multi(r)}
+    multi_rules = {n: r for n, r in all_raw.items() if _is_multi(r)}
     return (
         single_rules,
         multi_rules,

@@ -13,13 +13,13 @@ from gcpwn.modules.gcp.dataproc.utilities.helpers import (
 COMPONENTS = [
     Component("clusters", DataprocClustersResource, "Dataproc Clusters", "Clusters",
               help_text="Enumerate Dataproc clusters (and the SA each runs as)", scope=REGION,
-              supports_get=False, supports_iam=False),
+              supports_get=False),
     Component("batches", DataprocBatchesResource, "Dataproc Serverless Batches", "Batches",
               help_text="Enumerate Dataproc Serverless batches (and the SA each runs as)", scope=REGION,
-              supports_get=False, supports_iam=False),
+              supports_get=False),
     Component("workflow_templates", DataprocWorkflowTemplatesResource, "Dataproc Workflow Templates", "Workflow Templates",
               help_text="Enumerate Dataproc Workflow Templates (service_account = PE target)", scope=REGION,
-              supports_get=False, supports_iam=False),
+              supports_get=False),
 ]
 
 

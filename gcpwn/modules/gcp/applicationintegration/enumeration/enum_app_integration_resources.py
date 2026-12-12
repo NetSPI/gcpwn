@@ -11,7 +11,7 @@ from __future__ import annotations
 import argparse
 
 from gcpwn.core.utils.enum_framework import REGION, Component, build_extra_args, component_args, run_components
-from gcpwn.core.utils.module_helpers import region_resolver_for
+from gcpwn.core.utils.module_helpers import wildcard_resolver_for
 from gcpwn.core.utils.service_runtime import parse_component_args
 from gcpwn.modules.gcp.applicationintegration.utilities.helpers import (
     IntegrationsResource,
@@ -58,7 +58,8 @@ def _parse_args(user_args):
 # preferred_regions, else the full static location set. The local copy this
 # replaces never consulted preferred_regions, so `configs set regions` was
 # silently ignored for this service.
-_region_resolver = region_resolver_for("applicationintegration")
+# Tier 1: locations/- confirmed supported (live-tested)
+_region_resolver = wildcard_resolver_for("applicationintegration")
 
 
 def run_module(user_args, session):

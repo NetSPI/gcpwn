@@ -8,11 +8,12 @@ from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
     extract_path_tail,
-    region_resolver_for,
+    wildcard_resolver_for,
 )
 
 
-resolve_locations = region_resolver_for("managedkafka", ("managedkafka", "v1"))
+# Tier 1: locations/- confirmed supported (live-tested)
+resolve_locations = wildcard_resolver_for("managedkafka", ("managedkafka", "v1"))
 
 
 class ManagedKafkaClustersResource(GcpListResource):
@@ -20,6 +21,7 @@ class ManagedKafkaClustersResource(GcpListResource):
     TABLE_NAME = "managedkafka_clusters"
     SERVICE_LABEL = "Managed Kafka Clusters"
     COLUMNS = ["location", "cluster_id", "name", "state", "bootstrap_address"]
+    ACTION_RESOURCE_TYPE = "clusters"
     LIST_PERMISSION = "managedkafka.clusters.list"
     GET_PERMISSION = "managedkafka.clusters.get"
     ID_FIELD = "cluster_id"

@@ -25,7 +25,10 @@ def resolve_fah_locations(session, args):
         return [args.location]
     if getattr(args, "all_locations", False):
         return _FAH_LOCATIONS
-    return _FAH_DEFAULT_LOCATIONS
+    preferred = getattr(getattr(session, "workspace_config", None), "preferred_regions", None)
+    if preferred:
+        return preferred
+    return ["-"]
 
 
 def _normalize_backend(b: dict) -> dict:

@@ -8,13 +8,9 @@ from gcpwn.core.console import UtilityTools
 from gcpwn.core.utils.action_recording import has_recorded_actions
 from gcpwn.core.utils.service_runtime import get_cached_rows, parse_component_args, resolve_selected_components
 from gcpwn.modules.gcp.cloudcompute.enumeration.enum_cloudcompute_resources import (
-    _process_discovery_resource,
     _process_existing_resource,
-    _resolve_regions,
 )
 from gcpwn.modules.gcp.cloudcompute.utilities.helpers import (
-    CLOUDCOMPUTE_DISCOVERY_RESOURCE_SPECS,
-    CloudComputeDiscoveryResource,
     CloudComputeInterconnectAttachmentGroupsResource,
     CloudComputeInterconnectGroupsResource,
     cloudcompute_gapic_resource,
@@ -32,10 +28,6 @@ from gcpwn.modules.gcp.cloudcompute.utilities.network_helpers import (
 )
 
 
-_NETWORK_DISCOVERY_COMPONENTS = {"service_attachments"}
-_NETWORK_DISCOVERY_SPECS = tuple(
-    spec for spec in CLOUDCOMPUTE_DISCOVERY_RESOURCE_SPECS if spec.component_key in _NETWORK_DISCOVERY_COMPONENTS
-)
 
 COMPONENTS = [
     ("networks", "Enumerate VPC networks"),
@@ -91,6 +83,9 @@ def run_module(user_args, session):
     network_attachments_resource = (
         cloudcompute_gapic_resource(session, "network_attachments") if selected.get("network_attachments", False) else None
     )
+    service_attachments_resource = (
+        cloudcompute_gapic_resource(session, "service_attachments") if selected.get("service_attachments", False) else None
+    )
     interconnect_attachment_groups_resource = (
         CloudComputeInterconnectAttachmentGroupsResource(session)
         if selected.get("interconnect_attachment_groups", False)
@@ -99,11 +94,6 @@ def run_module(user_args, session):
     interconnect_groups_resource = (
         CloudComputeInterconnectGroupsResource(session) if selected.get("interconnect_groups", False) else None
     )
-    discovery_resources = {
-        spec.component_key: CloudComputeDiscoveryResource(session, spec)
-        for spec in _NETWORK_DISCOVERY_SPECS
-        if selected.get(spec.component_key, False)
-    }
 
     scope_actions = {
         "project_permissions": defaultdict(set),
@@ -112,17 +102,6 @@ def run_module(user_args, session):
     }
     api_actions = defaultdict(lambda: defaultdict(lambda: defaultdict(set)))
     iam_actions = defaultdict(lambda: defaultdict(lambda: defaultdict(set)))
-    discovery_rows_by_key: dict[str, list[dict]] = {}
-
-    regional_components = {
-        "service_attachments",
-    }
-    regions = _resolve_regions(
-        args,
-        session,
-        project_id=project_id,
-        require_all=any(selected.get(key, False) for key in regional_components),
-    )
 
     routers = _process_existing_resource(
         selected_key="routers",
@@ -273,33 +252,22 @@ def run_module(user_args, session):
         sort_key="region",
     )
 
-    for spec in _NETWORK_DISCOVERY_SPECS:
-        resource = discovery_resources.get(spec.component_key)
-        if resource is None:
-            continue
-        display_spec = spec
-        if spec.component_key == "service_attachments":
-            display_spec = spec.__class__(
-                **{
-                    **spec.__dict__,
-                    "summary_title": "Compute Service Attachments (PSC Producers)",
-                    "primary_resource": "Service Attachments (PSC Producers)",
-                }
-            )
-        _process_discovery_resource(
-            resource=resource,
-            spec=display_spec,
-            args=args,
-            selected=selected,
-            session=session,
-            project_id=project_id,
-            zones=[],
-            regions=regions,
-            scope_actions=scope_actions,
-            api_actions=api_actions,
-            iam_actions=iam_actions,
-            discovery_rows_by_key=discovery_rows_by_key,
-        )
+    _process_existing_resource(
+        selected_key="service_attachments",
+        title="Compute Service Attachments (PSC Producers)",
+        primary_resource="Service Attachments (PSC Producers)",
+        enumeration_label="Compute Service Attachments",
+        resource=service_attachments_resource,
+        list_callback=lambda action_dict: service_attachments_resource.list(project_id=project_id, action_dict=action_dict),
+        args=args,
+        selected=selected,
+        session=session,
+        project_id=project_id,
+        scope_actions=scope_actions,
+        api_actions=api_actions,
+        iam_actions=iam_actions,
+        sort_key="region",
+    )
 
     _process_existing_resource(
         selected_key="interconnect_attachment_groups",

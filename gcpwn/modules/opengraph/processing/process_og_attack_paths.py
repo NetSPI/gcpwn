@@ -65,7 +65,7 @@ def _build_parser() -> argparse.ArgumentParser:
     targets.add_argument("--to-role", action="append", help="Target a role, e.g. roles/owner (repeatable, comma-separated)")
     targets.add_argument("--to-sa", action="append", help="Target service accounts matching this substring (repeatable)")
     targets.add_argument("--to-kind", action="append", help="Target every node of this kind, e.g. GCPBucket (repeatable)")
-    targets.add_argument("--to-node", action="append", help="Target an exact node id (repeatable)")
+    targets.add_argument("--to-node", action="append", help="Target a node by id or substring (exact match first, then case-insensitive substring; repeatable)")
     targets.add_argument(
         "--to-any",
         action="store_true",
@@ -187,10 +187,11 @@ def run_module(user_args, session):
     try:
         graph = AttackGraph.from_path(args.graph_json)
     except (FileNotFoundError, ValueError) as exc:
-        print(f"{UtilityTools.RED}[X] {exc}{UtilityTools.RESET}")
+        sys.stderr.write(f"[X] {exc}\n") if args.as_json else print(f"{UtilityTools.RED}[X] {exc}{UtilityTools.RESET}")
         return -1
     except Exception as exc:
-        print(f"{UtilityTools.RED}[X] Failed to parse graph JSON: {type(exc).__name__}: {exc}{UtilityTools.RESET}")
+        msg = f"[X] Failed to parse graph JSON: {type(exc).__name__}: {exc}"
+        sys.stderr.write(f"{msg}\n") if args.as_json else print(f"{UtilityTools.RED}{msg}{UtilityTools.RESET}")
         if args.debug:
             raise
         return -1
@@ -287,18 +288,23 @@ def run_module(user_args, session):
         return 1
 
     if not target_set.node_ids:
-        print(
-            f"{UtilityTools.YELLOW}[!] Target selector matched no nodes "
+        _no_targets_msg = (
+            f"[!] Target selector matched no nodes "
             f"({target_set.description}). Use --list-targets or --stats to explore the graph."
-            f"{UtilityTools.RESET}"
         )
-        if args.at_scope:
-            print(
-                f"{UtilityTools.YELLOW}[!] --at-scope '{args.at_scope}' matched no scope. It must be the "
-                f"project/folder/org ID or NUMBER (e.g. 'my-proj', 'projects/my-proj', '123456789', "
-                f"'folders/123'), not the display name. Watch the spelling: 'projects/' is plural."
-                f"{UtilityTools.RESET}"
-            )
+        _scope_msg = (
+            f"[!] --at-scope '{args.at_scope}' matched no scope. It must be the "
+            f"project/folder/org ID or NUMBER (e.g. 'my-proj', 'projects/my-proj', '123456789', "
+            f"'folders/123'), not the display name. Watch the spelling: 'projects/' is plural."
+        ) if args.at_scope else ""
+        if args.as_json:
+            sys.stderr.write(_no_targets_msg + "\n")
+            if _scope_msg:
+                sys.stderr.write(_scope_msg + "\n")
+        else:
+            print(f"{UtilityTools.YELLOW}{_no_targets_msg}{UtilityTools.RESET}")
+            if _scope_msg:
+                print(f"{UtilityTools.YELLOW}{_scope_msg}{UtilityTools.RESET}")
         return -1
 
     sources = None
@@ -310,7 +316,8 @@ def run_module(user_args, session):
             if any(needle in node_id.lower() for needle in needles)
         ]
         if not sources:
-            print(f"{UtilityTools.YELLOW}[!] --from matched no principals in this graph.{UtilityTools.RESET}")
+            _msg = "[!] --from matched no principals in this graph."
+            sys.stderr.write(_msg + "\n") if args.as_json else print(f"{UtilityTools.YELLOW}{_msg}{UtilityTools.RESET}")
             return -1
         if to_any:
             # Prevent trivial self-paths: the BFS skips any source that is also
@@ -475,7 +482,12 @@ def run_module(user_args, session):
         destination = Path(args.output).expanduser()
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(report + "\n", encoding="utf-8")
-        print(f"{UtilityTools.GREEN}[*] Wrote {len(paths)} path(s) to {destination}{UtilityTools.RESET}")
+        # In --json mode stdout must stay clean; the write confirmation goes to stderr.
+        _wrote_msg = f"[*] Wrote {len(paths)} path(s) to {destination}"
+        if args.as_json:
+            sys.stderr.write(_wrote_msg + "\n")
+        else:
+            print(f"{UtilityTools.GREEN}{_wrote_msg}{UtilityTools.RESET}")
     else:
         print(report)
 

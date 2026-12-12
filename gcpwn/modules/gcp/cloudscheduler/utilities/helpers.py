@@ -7,11 +7,16 @@ from google.cloud import scheduler_v1
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
+    gapic_list_locations,
     region_resolver_for,
 )
 
 
-resolve_locations = region_resolver_for("cloudscheduler", ("cloudscheduler", "v1"))
+# Tier 2→3: native GAPIC list_locations (confirmed); falls back to static list
+resolve_locations = region_resolver_for(
+    "cloudscheduler",
+    list_locations_fn=lambda creds, pid: gapic_list_locations(scheduler_v1.CloudSchedulerClient, creds, pid),
+)
 
 
 def _target_details(raw: dict[str, Any]) -> tuple[str, str, str]:

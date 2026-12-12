@@ -13,9 +13,11 @@ from typing import Any, Callable, Dict, List, Tuple
 # polluting the intern table with unique ids (node_id / scope names, which never repeat).
 _INTERN_PROP_KEYS: frozenset[str] = frozenset({
     "rule_description",
-    "example_command",
+    "example_gcpwn_command",
+    "example_gcloud_command",
+    "example_curl_command",
+    "example_curl_command_caveats",
     "rule_name",
-    "status",
     "source",
     "role_name",
     "edge_type",

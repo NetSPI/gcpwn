@@ -56,7 +56,11 @@ def collect_rule_events(
         # values, just not duplicated.
         _ev_rule_name = str(rule.get("name") or "")
         _ev_rule_description = str(rule.get("description") or "").strip()
-        _ev_example_command = str(rule.get("example_command") or "").strip()
+        _ev_example_gcpwn_command = str(rule.get("example_gcpwn_command") or "").strip()
+        _ev_example_gcloud_command = str(rule.get("example_gcloud_command") or "").strip()
+        _ev_example_curl_command = str(rule.get("example_curl_command") or "").strip()
+        _ev_example_curl_command_caveats = str(rule.get("example_curl_command_caveats") or "").strip()
+        _ev_target_status_in = list(rule.get("target_status_in") or [])
         _ev_edge_type = str(rule.get("edge_type") or "HAS_IAM_BINDING")
         _ev_target_selector = rule.get("target_selector") or {}
         _ev_requires_groups = list(rule.get("requires_groups") or [])
@@ -104,7 +108,11 @@ def collect_rule_events(
                     {
                         "rule_name": _ev_rule_name,
                         "rule_description": _ev_rule_description,
-                        "example_command": _ev_example_command,
+                        "example_gcpwn_command": _ev_example_gcpwn_command,
+                        "example_gcloud_command": _ev_example_gcloud_command,
+                        "example_curl_command": _ev_example_curl_command,
+                        "example_curl_command_caveats": _ev_example_curl_command_caveats,
+                        "target_status_in": _ev_target_status_in,
                         "edge_type": _ev_edge_type,
                         "target_selector": _ev_target_selector,
                         "contributors": contributors,

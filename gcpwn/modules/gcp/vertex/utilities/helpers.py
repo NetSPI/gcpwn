@@ -9,6 +9,7 @@ from gcpwn.core.console import UtilityTools
 from gcpwn.core.resource import RestListResource
 from gcpwn.core.utils.service_runtime import bearer_headers, get_bearer_token, rest_call
 from gcpwn.core.utils.module_helpers import (
+    gapic_list_locations,
     region_resolver_for,
     static_locations,
 )
@@ -27,7 +28,14 @@ def _get_project_number(session, project_id: str) -> str:
     except Exception:
         return ""
 
-resolve_locations = region_resolver_for("vertex")
+
+def _vertex_list_locations(creds, pid):
+    from google.cloud import aiplatform_v1
+    return gapic_list_locations(aiplatform_v1.DataFoundryServiceClient, creds, pid)
+
+
+# Tier 2→3: native GAPIC list_locations (confirmed); falls back to static list
+resolve_locations = region_resolver_for("vertex", list_locations_fn=_vertex_list_locations)
 _DEFAULT_REGIONS = static_locations("vertex")
 
 

@@ -12,12 +12,13 @@ from gcpwn.core.utils.module_helpers import (
     extract_path_segment,
     extract_path_tail,
     extract_project_id_from_resource,
-    region_resolver_for,
+    wildcard_resolver_for,
 )
 
 _VM_BASE = "https://vmmigration.googleapis.com/v1"
 
-resolve_locations = region_resolver_for("vmmigration", ("vmmigration", "v1"))
+# Tier 1: locations/- confirmed supported (live-tested)
+resolve_locations = wildcard_resolver_for("vmmigration", ("vmmigration", "v1"))
 
 # ---------------------------------------------------------------------------
 # Shared REST helper

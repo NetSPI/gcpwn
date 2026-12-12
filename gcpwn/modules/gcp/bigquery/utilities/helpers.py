@@ -21,6 +21,7 @@ from gcpwn.core.utils.action_recording import record_permissions
 from gcpwn.core.utils.service_runtime import bearer_headers, cached_discovery_service, handle_service_error
 from gcpwn.core.utils.iam_permissions import call_discovery_test_iam_permissions, permissions_with_prefixes
 from gcpwn.core.utils.module_helpers import (
+    bigquery_dataset_iam_resource_name,
     bigquery_routine_iam_resource_name,
     bigquery_table_iam_resource_name,
     normalize_bigquery_resource_id,
@@ -148,6 +149,24 @@ class BigQueryDatasetsResource(_BigQueryBaseResource):
     GET_PERMISSION = "bigquery.datasets.get"
     ID_FIELD = "full_dataset_id"
     COLUMNS = ["full_dataset_id", "location", "friendly_name"]
+    TEST_IAM_API_NAME = "bigquery.datasets.testIamPermissions"
+    TEST_IAM_COLLECTION = "datasets"
+    TEST_IAM_PERMISSIONS = permissions_with_prefixes(
+        "bigquery.datasets.",
+        exclude_permissions=("bigquery.datasets.create", "bigquery.datasets.list"),
+    )
+
+    def _iam_resource_name(self, resource_id: str) -> str:
+        return bigquery_dataset_iam_resource_name(
+            resource_id,
+            fallback_project=getattr(self.session, "project_id", ""),
+        )
+
+    def _split_resource_id(self, resource_id: str):
+        return split_bigquery_dataset_id(
+            resource_id,
+            fallback_project=getattr(self.session, "project_id", ""),
+        )
 
     def _default_row_fields(self, row: Any) -> dict[str, Any]:
         return {

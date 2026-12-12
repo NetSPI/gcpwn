@@ -93,10 +93,17 @@ def resolve_targets(
         resolved.update(matched)
         described.append(f"kind={kind}")
 
-    for node_id in node_ids or []:
-        if node_id in graph.nodes:
-            resolved.add(node_id)
-            described.append(f"node={node_id}")
+    for needle in node_ids or []:
+        if needle in graph.nodes:
+            # Exact match first (fast path)
+            resolved.add(needle)
+            described.append(f"node={needle}")
+        else:
+            # Substring match (case-insensitive) so users can pass a display name
+            lowered = needle.lower()
+            matched = {nid for nid in graph.nodes if lowered in nid.lower()}
+            resolved.update(matched)
+            described.append(f"node~{needle}")
 
     if scope:
         resolved = {node_id for node_id in resolved if graph.scope_matches(node_id, scope, exact=scope_exact)}
@@ -194,6 +201,14 @@ def shortest_paths(
     """One shortest path per principal that can reach any target.
 
     Single reverse BFS over the whole target set -- the cheap default mode.
+
+    When a source is itself in the target set (e.g. a SA principal with
+    ``--to-kind GCPServiceAccount``), ``_reconstruct`` would exit after zero
+    hops because the source is already a target.  For those sources we run a
+    second reverse BFS that excludes the source from the target set, so the
+    heuristic guides it to a *different* target instead.  A cache keyed on the
+    frozen other-target set avoids redundant BFS runs when many sources share the
+    same exclusion residual (uncommon for large SA sets, but cheap when it hits).
     """
     traversable = graph.traversable_kinds(include_containment=include_containment)
     reachable_targets = targets - excluded_nodes
@@ -208,12 +223,29 @@ def shortest_paths(
         else graph.principals(exclude_service_agents=exclude_service_agents)
     )
     results: list[RawPath] = []
+    # succ cache keyed on frozenset(other_targets) so equal residuals share one BFS run.
+    _other_succ_cache: dict[frozenset, dict] = {}
     for source in candidates:
-        if source in reachable_targets or source not in dist or source in excluded_nodes:
+        if source in excluded_nodes or source not in dist:
             continue
-        path = _reconstruct(source, succ, reachable_targets)
-        if path is not None:
-            results.append(path)
+        if source in reachable_targets:
+            # source IS a target node. _reconstruct would exit with a 0-hop trivial path.
+            # Re-run reverse BFS excluding this source to find a path to a DIFFERENT target.
+            other_targets = frozenset(reachable_targets - {source})
+            if not other_targets:
+                continue
+            if other_targets not in _other_succ_cache:
+                _, _other_succ_cache[other_targets] = reverse_distances(
+                    graph, set(other_targets), traversable, max_depth=max_depth,
+                    exclude_conditional=exclude_conditional, excluded_nodes=excluded_nodes,
+                )
+            path = _reconstruct(source, _other_succ_cache[other_targets], other_targets)
+            if path is not None:
+                results.append(path)
+        else:
+            path = _reconstruct(source, succ, reachable_targets)
+            if path is not None:
+                results.append(path)
 
     results.sort(key=lambda p: (len(p.edge_indices), p.source))
     return results
@@ -259,7 +291,7 @@ def enumerate_paths(
             if sources is not None
             else graph.principals(exclude_service_agents=exclude_service_agents)
         )
-        if source in dist and source not in targets and source not in excluded_nodes
+        if source in dist and source not in excluded_nodes
     ]
     if not candidates:
         return [], False

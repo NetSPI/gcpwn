@@ -44,7 +44,7 @@ def run_module(user_args, session):
 
     if not entries:
         print(f"{UtilityTools.RED}[X] No IAM bindings were found. Run 'modules run enum_gcp_policy_bindings' first.{UtilityTools.RESET}")
-        return
+        return -1
 
     for index, entry in enumerate(entries):
         generate_summary_of_roles_or_vulns(
