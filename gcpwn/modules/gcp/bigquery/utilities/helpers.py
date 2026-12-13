@@ -82,7 +82,14 @@ class _BigQueryBaseResource:
 
     def _row_to_dict(self, row: Any) -> dict[str, Any]:
         rid = self._resource_id_from_row(row)
-        out = dict(row) if isinstance(row, dict) else self._default_row_fields(row)
+        if isinstance(row, dict):
+            out = dict(row)
+        else:
+            # Capture the full API payload (to_api_repr / _properties) so encryption
+            # config and other detail columns survive into raw_json and named columns.
+            full_payload = _payload_from_resource(row)
+            defaults = self._default_row_fields(row)
+            out = {**full_payload, **defaults} if full_payload else defaults
         out[self.ID_FIELD] = rid
         out["name"] = rid  # framework uses row["name"] for nesting/iam/save
         return out
@@ -271,6 +278,15 @@ class BigQueryDatasetsResource(_BigQueryBaseResource):
                 self.TABLE_NAME,
                 dataset,
                 extras={"full_dataset_id": resource_id},
+                extra_builder=lambda _obj, _raw, resource_id=resource_id: dict(
+                    zip(
+                        ("project_id", "dataset_id"),
+                        split_bigquery_dataset_id(
+                            resource_id,
+                            fallback_project=getattr(self.session, "project_id", ""),
+                        ),
+                    )
+                ),
             )
 
     def create(self, project_id: str, dataset_id: str, location: str) -> None:
@@ -433,6 +449,15 @@ class BigQueryTablesResource(_BigQueryBaseResource):
                 self.TABLE_NAME,
                 table,
                 extras={"full_table_id": resource_id},
+                extra_builder=lambda _obj, _raw, resource_id=resource_id: dict(
+                    zip(
+                        ("project_id", "dataset_id", "table_id"),
+                        split_bigquery_table_id(
+                            resource_id,
+                            fallback_project=getattr(self.session, "project_id", ""),
+                        ),
+                    )
+                ),
             )
 
     def delete(self, table_ref: str, *, not_found_ok: bool = True) -> None:

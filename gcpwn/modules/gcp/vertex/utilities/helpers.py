@@ -812,6 +812,59 @@ class VertexEndpointsResource(_VertexRestResource):
             return False
 
 
+class VertexNotebookRuntimesResource(_VertexRestResource):
+    """List Vertex AI notebook runtimes via the regional REST API.
+
+    Notebook runtimes do NOT support ``testIamPermissions``; IAM access to runtimes
+    is governed by the parent project/location, not the runtime resource itself.
+    ``supports_iam=False`` is set on the Component registration in ``enum_vertex.py``.
+
+    Key security fields: ``runtime_user`` (the user identity bound to the runtime),
+    ``service_account`` (SA the runtime runs as), ``network_tags`` (VPC firewall
+    exposure), and ``encryption_spec`` (CMEK configuration).
+    """
+
+    SERVICE_LABEL = "Vertex AI Notebook Runtimes"
+    TABLE_NAME = "vertex_notebook_runtimes"
+    COLUMNS = [
+        "location",
+        "runtime_id",
+        "name",
+        "runtime_user",
+        "service_account",
+        "state",
+        "notebook_runtime_template_ref",
+        "network_tags",
+        "description",
+        "encryption_spec",
+    ]
+    ACTION_RESOURCE_TYPE = "notebookRuntimes"
+    LIST_PERMISSION = "aiplatform.notebookRuntimes.list"
+    GET_PERMISSION = "aiplatform.notebookRuntimes.get"
+    ID_FIELD = "runtime_id"
+    COLLECTION_KEY = "notebookRuntimes"
+    API_PATH = "notebookRuntimes"
+
+    def _normalize(self, raw: dict[str, Any]) -> dict[str, Any]:
+        name = raw.get("name", "")
+        enc = raw.get("encryptionSpec", {}) or {}
+        tmpl = raw.get("notebookRuntimeTemplateRef", {}) or {}
+        tags = raw.get("networkTags", []) or []
+        return {
+            "name": name,
+            "runtime_id": name.split("/")[-1] if "/" in name else name,
+            "runtime_user": raw.get("runtimeUser", ""),
+            "service_account": raw.get("serviceAccount", ""),
+            "state": raw.get("runtimeState", raw.get("state", "")),
+            "notebook_runtime_template_ref": (
+                tmpl.get("notebookRuntimeTemplate", "") if isinstance(tmpl, dict) else str(tmpl)
+            ),
+            "network_tags": ",".join(tags) if isinstance(tags, list) else str(tags),
+            "description": raw.get("description", ""),
+            "encryption_spec": enc.get("kmsKeyName", "") if isinstance(enc, dict) else str(enc),
+        }
+
+
 class VertexModelsResource(_VertexRestResource):
     SERVICE_LABEL = "Vertex AI Models"
     TABLE_NAME = "vertex_models"

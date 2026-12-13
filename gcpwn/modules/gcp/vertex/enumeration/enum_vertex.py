@@ -9,6 +9,7 @@ from gcpwn.modules.gcp.vertex.utilities.helpers import (
     VertexDeploymentResourcePoolsResource,
     VertexEndpointsResource,
     VertexModelsResource,
+    VertexNotebookRuntimesResource,
     VertexPipelineJobsResource,
     VertexReasoningEnginesResource,
     VertexTuningJobsResource,
@@ -75,6 +76,15 @@ COMPONENTS = [
         supports_iam=False,
         primary_sort_key="model_id",
     ),
+    Component(
+        "notebook_runtimes", VertexNotebookRuntimesResource,
+        "Vertex AI Notebook Runtimes", "Notebook Runtimes",
+        help_text="Enumerate Vertex AI notebook runtimes (runtime_user, service_account, network_tags)",
+        scope=REGION,
+        supports_get=False,
+        supports_iam=False,
+        primary_sort_key="runtime_id",
+    ),
 ]
 
 
@@ -96,7 +106,7 @@ def _parse_args(user_args):
 
     return parse_component_args(
         user_args,
-        description="Enumerate Vertex AI resources (custom jobs, pipeline jobs, DRPs, tuning jobs, reasoning engines, endpoints, models)",
+        description="Enumerate Vertex AI resources (custom jobs, pipeline jobs, DRPs, tuning jobs, reasoning engines, endpoints, models, notebook runtimes)",
         components=component_args(COMPONENTS),
         add_extra_args=build_extra_args(COMPONENTS, extra=_add_extra_args),
         standard_args=("iam", "get"),

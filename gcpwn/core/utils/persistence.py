@@ -31,6 +31,11 @@ _COMMON_ALIASES = {
     "schema_json": ("schema",),
     "access_entries": ("access",),
     "partitioning_type": ("time_partitioning_type",),
+    # BigQuery datasets expose encryption as defaultEncryptionConfiguration;
+    # tables expose it as encryptionConfiguration. Both normalise to a single
+    # encryption_configuration column so callers can query either resource
+    # type with the same column name.
+    "encryption_configuration": ("default_encryption_configuration",),
 }
 _SERVICE_TABLES = (load_mapping_data("database_info.json", kind="json") or {}).get("tables", [])
 
@@ -248,7 +253,15 @@ def save_to_table(
         if "raw_json" in column_set and "raw_json" not in save_data:
             save_data["raw_json"] = _encode_value(raw) if raw else ""
 
-        if any(not _has_value(save_data.get(key)) for key in required_keys):
+        # PK rescue: empty-string values are dropped from save_data above
+        # (because _has_value("") is False) but are sometimes legitimate —
+        # e.g. cloudsql_users.host = "" for PostgreSQL/SQL Server users. Pull
+        # them in from raw so the row is not silently skipped.
+        for key in required_keys:
+            if key not in save_data and key in raw and raw[key] is not None:
+                save_data[key] = _encode_value(raw[key])
+
+        if any(key not in save_data for key in required_keys):
             continue
 
         session.insert_data(

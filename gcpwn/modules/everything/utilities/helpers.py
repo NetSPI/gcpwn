@@ -1988,6 +1988,8 @@ class IAMPolicyBindingsResource:
             "apigateway_api_configs": _load("apigateway", "apigateway_api_configs", columns=["name", "project_id"]),
             "spanner_instances": _load("spanner", "spanner_instances", columns=["name", "project_id"]),
             "spanner_databases": _load("spanner", "spanner_databases", columns=["name", "project_id"]),
+            "spanner_backups": _load("spanner", "spanner_backups", columns=["name", "project_id"]),
+            "spanner_backup_schedules": _load("spanner", "spanner_backup_schedules", columns=["name", "project_id"]),
             "bigtable_instances": _load("bigtable", "bigtable_instances", columns=["name", "project_id"]),
             "bigtable_tables": _load("bigtable", "bigtable_tables", columns=["name", "project_id"]),
             "eventarc_triggers": _load("eventarc", "eventarc_triggers", columns=["name", "project_id"]),
@@ -2670,6 +2672,7 @@ class IAMPolicyBindingsResource:
                 [
                     _sdk_spec("spanner", "spanner_instance", "spanner_instances", "Cloud Spanner instance IAM policies", "spanner_instances", "spanner.instances.getIamPolicy", "Cloud Spanner", "instances", "spannerinstance"),
                     _sdk_spec("spanner", "spanner_database", "spanner_databases", "Cloud Spanner database IAM policies", "spanner_databases", "spanner.databases.getIamPolicy", "Cloud Spanner", "databases", "spannerdatabase"),
+                    _sdk_spec("spanner", "spanner_database", "spanner_backups", "Cloud Spanner backup IAM policies", "spanner_backups", "spanner.backups.getIamPolicy", "Cloud Spanner", "backups", "spannerbackup"),
                 ],
             ),
             (

@@ -186,6 +186,7 @@
         "created",
         "modified",
         "access_entries",
+        "encryption_configuration",
         "raw_json"
       ],
       "primary_keys": [
@@ -215,6 +216,7 @@
         "range_partitioning",
         "clustering_fields",
         "schema_json",
+        "encryption_configuration",
         "raw_json"
       ],
       "primary_keys": [
@@ -2749,6 +2751,43 @@
       ]
     },
     {
+      "table_name": "spanner_backups",
+      "columns": [
+        "project_id",
+        "instance_id",
+        "backup_id",
+        "name",
+        "database",
+        "state",
+        "expire_time",
+        "size_bytes",
+        "encryption_info",
+        "raw_json"
+      ],
+      "primary_keys": [
+        "project_id",
+        "name"
+      ]
+    },
+    {
+      "table_name": "spanner_backup_schedules",
+      "columns": [
+        "project_id",
+        "instance_id",
+        "database_id",
+        "schedule_id",
+        "name",
+        "cron_spec",
+        "retention_duration",
+        "encryption_config",
+        "raw_json"
+      ],
+      "primary_keys": [
+        "project_id",
+        "name"
+      ]
+    },
+    {
       "table_name": "alloydb_clusters",
       "columns": [
         "project_id",
@@ -3844,6 +3883,27 @@
         "model_id",
         "display_name",
         "create_time",
+        "raw_json"
+      ],
+      "primary_keys": [
+        "project_id",
+        "name"
+      ]
+    },
+    {
+      "table_name": "vertex_notebook_runtimes",
+      "columns": [
+        "project_id",
+        "location",
+        "runtime_id",
+        "name",
+        "runtime_user",
+        "service_account",
+        "state",
+        "notebook_runtime_template_ref",
+        "network_tags",
+        "description",
+        "encryption_spec",
         "raw_json"
       ],
       "primary_keys": [
