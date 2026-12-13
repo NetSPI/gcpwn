@@ -777,7 +777,11 @@ def _run_other_module(session, user_args, module_name):
             print(f"{UtilityTools.BOLD}[*] Service {idx}: {service_name}{UtilityTools.RESET}")
         start = perf_counter()
 
-    module = importlib.import_module(module_name)
+    try:
+        module = importlib.import_module(module_name)
+    except ImportError as exc:
+        print(f"[!] Skipping {service_name}: missing optional dependency ({exc})")
+        return None
     result = module.run_module(user_args, session)
     if progress_enabled:
         elapsed = perf_counter() - start

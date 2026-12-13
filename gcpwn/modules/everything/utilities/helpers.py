@@ -905,7 +905,7 @@ class IAMPolicyBindingsResource:
         )
         self._discovery_clients: dict[tuple[str, str], Any] = {}
 
-    def _sdk_get_iam_policy(self, client, resource_name: str, *, api_name: str, service_label: str, project_id: str):
+    def _sdk_get_iam_policy(self, client, resource_name: str, *, api_name: str, service_label: str, project_id: str | None):
         """Call getIamPolicy on a GAPIC SDK client, normalizing errors to sentinels.
 
         Returns the Policy proto on success, None on missing client / 404 / denied /
@@ -929,7 +929,7 @@ class IAMPolicyBindingsResource:
         except Forbidden as exc:
             text = str(exc)
             if is_api_disabled_error(text):
-                UtilityTools.print_403_api_disabled(service_label, project_id)
+                UtilityTools.print_403_api_disabled(service_label, project_id, resource_name=resource_name)
                 return "Not Enabled"
             UtilityTools.print_403_api_denied(api_name, resource_name=resource_name, project_id=project_id)
             return None
@@ -1064,7 +1064,7 @@ class IAMPolicyBindingsResource:
         except Forbidden as exc:
             text = str(exc)
             if is_api_disabled_error(text):
-                UtilityTools.print_403_api_disabled(service_label, project_id)
+                UtilityTools.print_403_api_disabled(service_label, project_id, resource_name=resource_name)
                 return "Not Enabled"
             UtilityTools.print_403_api_denied(api_name, resource_name=resource_name, project_id=project_id)
             return None
@@ -1954,8 +1954,8 @@ class IAMPolicyBindingsResource:
             "eventarc_triggers": _load("eventarc", "eventarc_triggers", columns=["name", "project_id"]),
             "clouddeploy_pipelines": _load("clouddeploy", "clouddeploy_delivery_pipelines", columns=["name", "project_id"]),
             "clouddeploy_targets": _load("clouddeploy", "clouddeploy_targets", columns=["name", "project_id"]),
-            "dataform_repositories": _load("dataform", "dataform_repositories", columns=["name", "project_id"]),
-            "dataform_workspaces": _load("dataform", "dataform_workspaces", columns=["name", "project_id"]),
+            "dataform_repositories": _load("dataform", "dataform_repositories", columns=["name", "project_id", "location"]),
+            "dataform_workspaces": _load("dataform", "dataform_workspaces", columns=["name", "project_id", "location", "repository_name"]),
             "workstations_configs": _load("workstations", "workstations_configs", columns=["name", "project_id"]),
             "workstations_workstations": _load("workstations", "workstations_workstations", columns=["name", "project_id"]),
         }
@@ -2013,7 +2013,9 @@ class IAMPolicyBindingsResource:
             service_label: str,
             action_group: str,
             policy_type: str,
-        ) -> dict[str, str]:
+            *,
+            name_builder=None,
+        ) -> dict:
             return {
                 "service_key": service_key,
                 "stats_key": stats_key,
@@ -2024,6 +2026,7 @@ class IAMPolicyBindingsResource:
                 "service_label": service_label,
                 "action_group": action_group,
                 "policy_type": policy_type,
+                "name_builder": name_builder,
             }
 
         def _policy_fetch_ok(policy: Any) -> bool:
@@ -2041,7 +2044,9 @@ class IAMPolicyBindingsResource:
                 permissions = defaultdict(set)
                 for row in resources.get(str(spec["resource_key"])) or []:
                     name = str(row.get("name") or "").strip()
-                    project_id = str(row.get("project_id") or "").strip() or getattr(self.session, "project_id", "N/A")
+                    # Org/folder rows have no project_id; pass None so error messages
+                    # use the resource name rather than a misleading project context.
+                    project_id = str(row.get("project_id") or "").strip() or None
                     if not name:
                         continue
                     _mark_attempt(str(spec["stats_key"]))
@@ -2138,26 +2143,28 @@ class IAMPolicyBindingsResource:
                     continue
                 _announce(str(spec["stats_key"]), str(spec["label"]))
                 service = self._discovery_resource_for_type(str(spec["discovery_resource_type"]))
+                name_builder = spec.get("name_builder")
                 for row in resources.get(str(spec["resource_key"])) or []:
-                    name = str(row.get("name") or "").strip()
-                    project_id = str(row.get("project_id") or "").strip() or self._resource_id_to_project_id(name)
-                    if not name:
+                    short_name = str(row.get("name") or "").strip()
+                    if not short_name:
                         continue
+                    resource_name = name_builder(row) if name_builder else short_name
+                    project_id = str(row.get("project_id") or "").strip() or self._resource_id_to_project_id(resource_name)
                     _mark_attempt(str(spec["stats_key"]))
                     policy = self._discovery_get_iam_policy(
                         service,
-                        resource_name=name,
+                        resource_name=resource_name,
                         api_name=str(spec["permission"]),
                         service_label=str(spec["service_label"]),
                         project_id=project_id,
                     )
                     if _policy_fetch_ok(policy):
                         _mark_success(str(spec["stats_key"]))
-                        actions[project_id][str(spec["permission"])][str(spec["action_group"])].add(name)
+                        actions[project_id][str(spec["permission"])][str(spec["action_group"])].add(short_name)
                         self._capture_policy(
                             project_id=project_id,
                             resource_type=str(spec["policy_type"]),
-                            resource_name=name,
+                            resource_name=short_name,
                             policy=policy,
                             save_raw_policies=save_raw_policies,
                         )
@@ -2613,8 +2620,10 @@ class IAMPolicyBindingsResource:
                 "dataform_actions_allowed",
                 _enumerate_discovery_specs,
                 [
-                    _discovery_spec("dataform", "dataform_repositories", "Dataform repository IAM policies", "dataform_repositories", "dataform_repository", "dataform.repositories.getIamPolicy", "Dataform", "repositories", "dataformrepository"),
-                    _discovery_spec("dataform", "dataform_workspaces", "Dataform workspace IAM policies", "dataform_workspaces", "dataform_workspace", "dataform.workspaces.getIamPolicy", "Dataform", "workspaces", "dataformworkspace"),
+                    _discovery_spec("dataform", "dataform_repositories", "Dataform repository IAM policies", "dataform_repositories", "dataform_repository", "dataform.repositories.getIamPolicy", "Dataform", "repositories", "dataformrepository",
+                        name_builder=lambda row: f"projects/{row['project_id']}/locations/{row['location']}/repositories/{row['name']}"),
+                    _discovery_spec("dataform", "dataform_workspaces", "Dataform workspace IAM policies", "dataform_workspaces", "dataform_workspace", "dataform.workspaces.getIamPolicy", "Dataform", "workspaces", "dataformworkspace",
+                        name_builder=lambda row: f"projects/{row['project_id']}/locations/{row['location']}/repositories/{row['repository_name']}/workspaces/{row['name']}"),
                 ],
             ),
             (

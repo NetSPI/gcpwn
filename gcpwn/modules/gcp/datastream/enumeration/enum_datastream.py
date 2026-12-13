@@ -92,7 +92,7 @@ def run_module(user_args, session):
         module_name="enum_datastream",
     )
 
-    if getattr(args, "download", False):
+    if getattr(args, "download", False) and discovered.get("connection_profiles"):
         project_id = session.project_id
         resource = DatastreamConnectionProfilesResource(session)
         downloaded_paths = []

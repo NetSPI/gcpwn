@@ -55,7 +55,7 @@ def _parse_args(user_args):
         standard_args=("download", "iam", "get"),
         standard_arg_overrides={
             "iam": {"help": "Run TestIamPermissions on Cloud Run services and jobs"},
-            "download": {"help": "Download Cloud Run service revision ENV YAML (run.revisions.list + run.revisions.get) and worker pool revision ENV YAML (run.workerPoolRevisions.list + run.workerPoolRevisions.get)."},
+            "download": {"help": "Download Cloud Run service revision env vars as JSON (run.revisions.list + run.revisions.get) and worker pool revision env vars as JSON (run.workerPoolRevisions.list + run.workerPoolRevisions.get)."},
         },
     )
 
@@ -133,8 +133,8 @@ def _download_revision_env(session, args, service_rows):
 
     if paths:
         for path in paths:
-            print(f"[*] Wrote Cloud Run revision ENV YAML to {path}")
-        print(f"[*] Downloaded {len(paths)} Cloud Run revision ENV YAML file(s) for project {project_id}.")
+            print(f"[*] Wrote Cloud Run revision env JSON to {path}")
+        print(f"[*] Downloaded {len(paths)} Cloud Run revision env JSON file(s) for project {project_id}.")
     elif service_names:
         print(f"[*] No Cloud Run revisions with ENV data were available to download for project {project_id}.")
     else:
@@ -183,8 +183,8 @@ def _download_worker_pool_revision_env(session, args, worker_pool_rows):
 
     if paths:
         for path in paths:
-            print(f"[*] Wrote Cloud Run worker pool revision ENV YAML to {path}")
-        print(f"[*] Downloaded {len(paths)} Cloud Run worker pool revision ENV YAML file(s) for project {project_id}.")
+            print(f"[*] Wrote Cloud Run worker pool revision env JSON to {path}")
+        print(f"[*] Downloaded {len(paths)} Cloud Run worker pool revision env JSON file(s) for project {project_id}.")
     elif pool_names:
         print(f"[*] No Cloud Run worker pool revisions with ENV data were available to download for project {project_id}.")
 

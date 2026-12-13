@@ -42,7 +42,7 @@ def run_module(user_args, session):
         module_name="enum_clouddomains",
     )
 
-    if getattr(args, "download", False):
+    if getattr(args, "download", False) and discovered.get("registrations"):
         project_id = session.project_id
         resource = DomainsRegistrationsResource(session)
         downloaded_paths = []

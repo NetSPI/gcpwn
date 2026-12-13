@@ -74,8 +74,13 @@ class UtilityTools:
         return str(resolve_named_save_path(workspace_name, filename=file_name, key=key_to_get))
 
     @staticmethod
-    def print_403_api_disabled(service_type, project_id):
-        project_part = f"project {project_id}" if project_id else "this project"
+    def print_403_api_disabled(service_type, project_id, *, resource_name: str | None = None):
+        if project_id:
+            project_part = f"project {project_id}"
+        elif resource_name:
+            project_part = resource_name
+        else:
+            project_part = "this resource"
         print(
             f"{UtilityTools.RED}{UtilityTools.BOLD}[X] STATUS 403:{UtilityTools.RESET}"
             f"{UtilityTools.RED} {service_type} API does not appear to be enabled for {project_part}"
