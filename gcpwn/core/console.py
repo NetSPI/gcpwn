@@ -3,12 +3,15 @@ from __future__ import annotations
 import re
 import shutil
 import sys
+import threading
 from datetime import datetime
 from typing import Any, Iterable
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from gcpwn.core.output_paths import resolve_named_save_path
 from gcpwn.core.utils.module_helpers import extract_path_tail
+
+_module_context = threading.local()
 
 
 class UtilityTools:
@@ -74,6 +77,17 @@ class UtilityTools:
         return str(resolve_named_save_path(workspace_name, filename=file_name, key=key_to_get))
 
     @staticmethod
+    def set_current_module(name: str | None) -> None:
+        """Set the active module name for this thread (shown in [X] error messages)."""
+        _module_context.name = name
+
+    @staticmethod
+    def _mod() -> str:
+        """Return ' (Module: <name>)' suffix if a module is active on this thread."""
+        name = getattr(_module_context, "name", None)
+        return f" (Module: {name})" if name else ""
+
+    @staticmethod
     def print_403_api_disabled(service_type, project_id, *, resource_name: str | None = None):
         if project_id:
             project_part = f"project {project_id}"
@@ -84,14 +98,14 @@ class UtilityTools:
         print(
             f"{UtilityTools.RED}{UtilityTools.BOLD}[X] STATUS 403:{UtilityTools.RESET}"
             f"{UtilityTools.RED} {service_type} API does not appear to be enabled for {project_part}"
-            f"{UtilityTools.RESET}"
+            f"{UtilityTools._mod()}{UtilityTools.RESET}"
         )
 
     @staticmethod
     def print_error(message: str):
         print(
             f"{UtilityTools.RED}{UtilityTools.BOLD}[X]{UtilityTools.RESET}"
-            f"{UtilityTools.RED} {message}{UtilityTools.RESET}"
+            f"{UtilityTools.RED} {message}{UtilityTools._mod()}{UtilityTools.RESET}"
         )
 
     @staticmethod
@@ -103,7 +117,7 @@ class UtilityTools:
         print(
             f"{UtilityTools.RED}{UtilityTools.BOLD}[X] STATUS 403:{UtilityTools.RESET}"
             f"{UtilityTools.RED} User does not have {permission_name} permissions on {printout}"
-            f"{UtilityTools.RESET}"
+            f"{UtilityTools._mod()}{UtilityTools.RESET}"
         )
 
     @staticmethod
@@ -121,7 +135,8 @@ class UtilityTools:
             printout = resource_name or "target resource"
         print(
             f"{UtilityTools.RED}{UtilityTools.BOLD}[X] STATUS 403 - INSUFF TOKEN SCOPE:{UtilityTools.RESET}"
-            f"{UtilityTools.RED} Token scope is insufficient for {permission_name} on {printout}{UtilityTools.RESET}"
+            f"{UtilityTools.RED} Token scope is insufficient for {permission_name} on {printout}"
+            f"{UtilityTools._mod()}{UtilityTools.RESET}"
         )
         scope_display = ""
         if isinstance(current_scopes, (list, tuple, set)):
@@ -139,7 +154,7 @@ class UtilityTools:
         print(
             f"{UtilityTools.RED}{UtilityTools.BOLD}[X] STATUS 404:{UtilityTools.RESET}"
             f"{UtilityTools.RED} {resource_name} was not found"
-            f"{UtilityTools.RESET}"
+            f"{UtilityTools._mod()}{UtilityTools.RESET}"
         )
 
     @staticmethod
@@ -148,7 +163,7 @@ class UtilityTools:
             f"{UtilityTools.RED}{UtilityTools.BOLD}[X] STATUS 401 (UNAUTHENTICATED):{UtilityTools.RESET}"
             f"{UtilityTools.RED} {permission} on {resource_name} was rejected — the credential is "
             f"invalid, revoked, or expired. Re-add a current credential (creds add / --cred) and retry."
-            f"{UtilityTools.RESET}"
+            f"{UtilityTools._mod()}{UtilityTools.RESET}"
         )
         if error is not None:
             print(str(error) + f"{UtilityTools.RESET}")
@@ -158,6 +173,7 @@ class UtilityTools:
         print(
             f"{UtilityTools.RED}{UtilityTools.BOLD}[X] STATUS 500 (UNKNOWN):{UtilityTools.RESET}"
             f"{UtilityTools.RED} {permission} failed for {resource_name}. See below:"
+            f"{UtilityTools._mod()}"
         )
         print(str(error) + f"{UtilityTools.RESET}")
 

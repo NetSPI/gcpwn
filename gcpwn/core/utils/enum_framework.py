@@ -308,7 +308,7 @@ def run_components(
     try:
         resources = {c.key: c.resource_cls(session) for c in components}
     except RuntimeError as exc:
-        print(f"[X] {exc}")
+        UtilityTools.print_error(str(exc))
         return {}
 
     # Resolve manual name-lists first; supplying --X-ids implies selecting that component.

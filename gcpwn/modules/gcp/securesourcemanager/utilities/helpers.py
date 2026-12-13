@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from google.cloud import securesourcemanager_v1
-
 from gcpwn.core.resource import GcpListResource
 from gcpwn.core.utils.iam_permissions import call_test_iam_permissions, permissions_with_prefixes
 from gcpwn.core.utils.module_helpers import (
@@ -44,18 +42,18 @@ class SSMInstancesResource(GcpListResource):
     TEST_IAM_PERMISSIONS = permissions_with_prefixes("securesourcemanager.instances.")
     ID_FIELD = "instance_id"
 
+    LIST_METHOD = "list_instances"
+    GET_METHOD = "get_instance"
+
     def _build_client(self, session):
+        try:
+            from google.cloud import securesourcemanager_v1  # type: ignore
+        except ImportError as exc:  # pragma: no cover
+            raise RuntimeError(
+                "Secure Source Manager enumeration requires the `google-cloud-securesourcemanager` package. "
+                "Install it with: pip install google-cloud-securesourcemanager"
+            ) from exc
         return securesourcemanager_v1.SecureSourceManagerClient(credentials=session.credentials)
-
-    def _list_items(self, parent, **_):
-        return self.client.list_instances(
-            request=securesourcemanager_v1.ListInstancesRequest(parent=parent)
-        )
-
-    def _get_item(self, resource_id, **_):
-        return self.client.get_instance(
-            request=securesourcemanager_v1.GetInstanceRequest(name=resource_id)
-        )
 
     def _get_resource_id(self, item) -> str:
         name = getattr(item, "name", "") or ""
@@ -108,18 +106,18 @@ class SSMRepositoriesResource(GcpListResource):
     ID_FIELD = "repository_id"
     PARENT_FROM_PROJECT_LOCATION = False
 
+    LIST_METHOD = "list_repositories"
+    GET_METHOD = "get_repository"
+
     def _build_client(self, session):
+        try:
+            from google.cloud import securesourcemanager_v1  # type: ignore
+        except ImportError as exc:  # pragma: no cover
+            raise RuntimeError(
+                "Secure Source Manager enumeration requires the `google-cloud-securesourcemanager` package. "
+                "Install it with: pip install google-cloud-securesourcemanager"
+            ) from exc
         return securesourcemanager_v1.SecureSourceManagerClient(credentials=session.credentials)
-
-    def _list_items(self, parent, **_):
-        return self.client.list_repositories(
-            request=securesourcemanager_v1.ListRepositoriesRequest(parent=parent)
-        )
-
-    def _get_item(self, resource_id, **_):
-        return self.client.get_repository(
-            request=securesourcemanager_v1.GetRepositoryRequest(name=resource_id)
-        )
 
     def _get_resource_id(self, item) -> str:
         name = getattr(item, "name", "") or ""

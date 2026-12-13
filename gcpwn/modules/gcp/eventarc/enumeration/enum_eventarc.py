@@ -13,7 +13,6 @@ from gcpwn.modules.gcp.eventarc.utilities.helpers import (
 COMPONENTS = [
     Component("triggers", EventarcTriggersResource, "Eventarc Triggers", "Triggers",
               help_text="Enumerate Eventarc triggers", scope=REGION,
-              supports_iam=False,
               manual_id_arg="trigger_ids",
               manual_template=("projects", "{project_id}", "locations", 0, "triggers", 1),
               manual_error="Invalid trigger ID format. Use LOCATION/TRIGGER_ID or projects/PROJECT_ID/locations/LOCATION/triggers/TRIGGER_ID.",

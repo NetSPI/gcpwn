@@ -1437,6 +1437,41 @@ class IAMPolicyBindingsResource:
         UtilityTools.print_500(normalized_resource, api_name, f"HTTP {status}: {body.get('error', {}).get('message', body.get('_raw', ''))}")
         return None
 
+    def _dataproc_cluster_get_iam_policy(self, project_id: str, location: str, cluster_name: str, debug: bool = False):
+        """Get IAM policy for a Dataproc cluster.
+
+        Dataproc requires a regional client per-call (endpoint
+        ``{region}-dataproc.googleapis.com``), so this builds one on demand rather
+        than relying on a pre-built ``self.clients`` entry.
+        """
+        normalized_project = str(project_id or "").strip()
+        normalized_location = str(location or "").strip()
+        normalized_cluster = str(cluster_name or "").strip()
+        if not normalized_project or not normalized_location or not normalized_cluster:
+            return None
+        resource_name = f"projects/{normalized_project}/regions/{normalized_location}/clusters/{normalized_cluster}"
+        if debug:
+            print(f"[DEBUG] Getting IAM bindings for Dataproc cluster {resource_name} ...")
+        try:
+            from google.cloud import dataproc_v1 as _dataproc_v1
+            from google.api_core.client_options import ClientOptions as _CO
+            client = _dataproc_v1.ClusterControllerClient(
+                credentials=self.session.credentials,
+                client_options=_CO(api_endpoint=f"{normalized_location}-dataproc.googleapis.com:443"),
+            )
+            return self._sdk_get_iam_policy(
+                client,
+                resource_name,
+                api_name="dataproc.clusters.getIamPolicy",
+                service_label="Cloud Dataproc",
+                project_id=normalized_project,
+            )
+        except ImportError:
+            return None
+        except Exception as exc:
+            UtilityTools.print_500(resource_name, "dataproc.clusters.getIamPolicy", exc)
+            return None
+
     def _resource_id_to_project_id(self, resource_name: str) -> str:
         fallback = str(getattr(self.session, "project_id", "") or "").strip()
         return extract_project_id_from_resource(resource_name, fallback_project=fallback)
@@ -1567,6 +1602,10 @@ class IAMPolicyBindingsResource:
             return self._get_discovery_client("workstations", "v1").projects().locations().workstationClusters().workstationConfigs()
         if token == "workstations_workstation":
             return self._get_discovery_client("workstations", "v1").projects().locations().workstationClusters().workstationConfigs().workstations()
+        if token == "gkehub_membership":
+            return self._get_discovery_client("gkehub", "v1").projects().locations().memberships()
+        if token == "securesourcemanager_repository":
+            return self._get_discovery_client("securesourcemanager", "v1").projects().locations().repositories()
         return None
 
     @staticmethod
@@ -1958,6 +1997,9 @@ class IAMPolicyBindingsResource:
             "dataform_workspaces": _load("dataform", "dataform_workspaces", columns=["name", "project_id", "location", "repository_name"]),
             "workstations_configs": _load("workstations", "workstations_configs", columns=["name", "project_id"]),
             "workstations_workstations": _load("workstations", "workstations_workstations", columns=["name", "project_id"]),
+            "dataproc_clusters": _load("dataproc", "dataproc_clusters", columns=["name", "project_id", "location", "cluster_name"]),
+            "gkehub_memberships": _load("gkehub", "gkehub_memberships", columns=["name", "project_id"]),
+            "securesourcemanager_repositories": _load("securesourcemanager", "securesourcemanager_repositories", columns=["name", "project_id"]),
         }
 
         total_cached_resources = sum(len(rows or []) for rows in resources.values())
@@ -2044,9 +2086,10 @@ class IAMPolicyBindingsResource:
                 permissions = defaultdict(set)
                 for row in resources.get(str(spec["resource_key"])) or []:
                     name = str(row.get("name") or "").strip()
-                    # Org/folder rows have no project_id; pass None so error messages
-                    # use the resource name rather than a misleading project context.
-                    project_id = str(row.get("project_id") or "").strip() or None
+                    # Org/folder rows are stored with project_id="N/A" sentinel; treat
+                    # that (and blank) as None so error messages use the resource name.
+                    _raw_pid = str(row.get("project_id") or "").strip()
+                    project_id = _raw_pid if (_raw_pid and _raw_pid != "N/A") else None
                     if not name:
                         continue
                     _mark_attempt(str(spec["stats_key"]))
@@ -2530,6 +2573,42 @@ class IAMPolicyBindingsResource:
                     },
                 ],
             ),
+            (
+                "dataproc_actions_allowed",
+                [
+                    {
+                        "service_key": "dataproc",
+                        "stats_key": "dataproc_clusters",
+                        "label": "Dataproc cluster IAM policies",
+                        "resource_key": "dataproc_clusters",
+                        "permission": "dataproc.clusters.getIamPolicy",
+                        "action_group": "clusters",
+                        "policy_type": "dataprocluster",
+                        "context_builder": lambda row: (
+                            lambda project_id, location, cluster: {
+                                "resource_name": f"projects/{project_id}/regions/{location}/clusters/{cluster}",
+                                "project_id": project_id,
+                                "action_label": cluster,
+                                "capture_name": f"projects/{project_id}/regions/{location}/clusters/{cluster}",
+                                "_location": location,
+                                "_cluster": cluster,
+                            }
+                            if project_id and location and cluster
+                            else {}
+                        )(
+                            str(row.get("project_id") or "").strip(),
+                            str(row.get("location") or "").strip(),
+                            str(row.get("cluster_name") or row.get("name") or "").strip(),
+                        ),
+                        "policy_fetcher": lambda context, project_id: self._dataproc_cluster_get_iam_policy(
+                            project_id,
+                            str(context.get("_location") or ""),
+                            str(context.get("_cluster") or ""),
+                            debug=getattr(self.session, "debug", False),
+                        ),
+                    },
+                ],
+            ),
         ):
             actions = defaultdict(lambda: defaultdict(lambda: defaultdict(set)))
             _enumerate_resource_specs(specs=specs, actions=actions)
@@ -2632,6 +2711,20 @@ class IAMPolicyBindingsResource:
                 [
                     _discovery_spec("workstations", "workstations_configs", "Workstations config IAM policies", "workstations_configs", "workstations_config", "workstations.workstationConfigs.getIamPolicy", "Workstations", "configs", "workstationsconfig"),
                     _discovery_spec("workstations", "workstations_workstations", "Workstations workstation IAM policies", "workstations_workstations", "workstations_workstation", "workstations.workstations.getIamPolicy", "Workstations", "workstations", "workstationsworkstation"),
+                ],
+            ),
+            (
+                "gkehub_actions_allowed",
+                _enumerate_discovery_specs,
+                [
+                    _discovery_spec("gkehub", "gkehub_memberships", "GKE Hub membership IAM policies", "gkehub_memberships", "gkehub_membership", "gkehub.memberships.getIamPolicy", "GKE Hub", "memberships", "gkehubmembership"),
+                ],
+            ),
+            (
+                "securesourcemanager_actions_allowed",
+                _enumerate_discovery_specs,
+                [
+                    _discovery_spec("securesourcemanager", "securesourcemanager_repositories", "Secure Source Manager repository IAM policies", "securesourcemanager_repositories", "securesourcemanager_repository", "securesourcemanager.repositories.getIamPolicy", "Secure Source Manager", "repositories", "securesourcemanagerrepo"),
                 ],
             ),
         ):

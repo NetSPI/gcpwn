@@ -500,7 +500,9 @@ def run_unauth_module_passthrough(module_name: str, module_args: list[str], *, p
     _sys.stderr.write(f"[*] Running unauth module: {module_import_path}\n")
     try:
         result = interact_with_module(session, module_import_path, cleaned_args)
-        return 0 if result == 0 else 1
+        # Module contract: truthy/0 == success; -1 == failure. Treat any non-negative
+        # result as success so run-once modules returning 1 don't surface as CLI failures.
+        return 0 if result != -1 else 1
     finally:
         session.close()
 
@@ -636,7 +638,9 @@ def run_authenticated_module_passthrough(
     print(f"[*] Running module: {module_import_path}", file=sys.stderr)
     try:
         result = interact_with_module(session, module_import_path, cleaned_args)
-        return 0 if result == 0 else 1
+        # Module contract: truthy/0 == success; -1 == failure. Treat any non-negative
+        # result as success so run-once modules returning 1 don't surface as CLI failures.
+        return 0 if result != -1 else 1
     finally:
         _close_session(session)
 

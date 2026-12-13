@@ -8,6 +8,7 @@ import requests as _rlib
 
 from gcpwn.core.console import UtilityTools
 from gcpwn.core.resource import GcpListResource
+from gcpwn.core.utils.iam_permissions import permissions_with_prefixes, rest_test_iam_permissions
 from gcpwn.core.utils.service_runtime import bearer_headers, rest_call
 from google.cloud import eventarc_v1
 
@@ -212,7 +213,7 @@ class EventarcPipelinesResource:
 
 
 class EventarcTriggersResource(GcpListResource):
-    """List/get Eventarc triggers via the eventarc_v1 EventarcClient (GcpListResource).
+    """List/get/testIamPermissions Eventarc triggers via the eventarc_v1 EventarcClient.
 
     The offensively interesting field is ``service_account``: a trigger invokes its
     destination *as that SA*, so a principal who can create or update triggers
@@ -220,9 +221,9 @@ class EventarcTriggersResource(GcpListResource):
     that SA plus the destination (type + target) it drives, the channel (for
     third-party event sources), and a compact event_filters summary.
 
-    EventarcClient exposes ``test_iam_permissions`` only via the inherited IAM-policy
-    mixin (it is not a real Eventarc Trigger RPC -- it is absent from the service
-    transport's wrapped methods), so the component runs with ``supports_iam=False``.
+    testIamPermissions is called via the Eventarc REST API (confirmed in the v1
+    discovery doc) rather than the GAPIC gRPC path, which routes through the IAM
+    mix-in and may not reach the Eventarc backend correctly.
     """
 
     SERVICE_LABEL = "Eventarc"
@@ -240,6 +241,11 @@ class EventarcTriggersResource(GcpListResource):
     ACTION_RESOURCE_TYPE = "triggers"
     LIST_PERMISSION = "eventarc.triggers.list"
     GET_PERMISSION = "eventarc.triggers.get"
+    TEST_IAM_API_NAME = "eventarc.triggers.testIamPermissions"
+    TEST_IAM_PERMISSIONS = permissions_with_prefixes(
+        "eventarc.triggers.",
+        exclude_permissions=("eventarc.triggers.create", "eventarc.triggers.list"),
+    )
     ID_FIELD = "trigger_id"
 
     def _build_client(self, session):
@@ -261,3 +267,22 @@ class EventarcTriggersResource(GcpListResource):
             "channel": str(raw.get("channel", "") or ""),
             "event_filters": _event_filters_summary(raw),
         }
+
+    def test_iam_permissions(self, *, resource_id: str, action_dict=None) -> list[str]:
+        """testIamPermissions via the Eventarc REST API.
+
+        The GAPIC EventarcClient routes test_iam_permissions through the IAM gRPC
+        mix-in rather than the Eventarc service transport, so we fall back to the
+        v1 REST endpoint which is confirmed in the discovery doc.
+        """
+        return rest_test_iam_permissions(
+            session=self.session,
+            resource_id=resource_id,
+            permissions=self.TEST_IAM_PERMISSIONS,
+            base_url=_EVENTARC,
+            api_name=self.TEST_IAM_API_NAME,
+            service_label=self.SERVICE_LABEL,
+            resource_type=self.ACTION_RESOURCE_TYPE,
+            action_dict=action_dict,
+            fallback_project=self._fallback_project(),
+        )

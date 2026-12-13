@@ -198,6 +198,22 @@ _MODULE_TOKEN_ALIASES: dict[str, str] = {
     "privateca": "private_ca", "certificateauthority": "private_ca", "cas": "private_ca",
     "datastream": "datastream",
     "domains": "cloud_domains", "clouddomains": "cloud_domains",
+
+    # Intuitive "cloudX" spellings (without hyphen) that users naturally try
+    "cloudrun": "cloud_run",
+    "clouddeploy": "cloud_deploy",
+    "cloudsql": "cloud_sql",
+    "clouddns": "cloud_dns",
+    "cloudbuild": "cloud_build",
+    "cloudstorage": "cloud_storage",
+    "cloudtasks": "cloud_tasks",
+    "cloudscheduler": "cloud_scheduler",
+    "cloudcomposer": "cloud_composer",
+    "cloudfunctions": "cloud_functions",
+    "cloudkms": "cloud_kms",
+    "cloudworkflows": "cloud_workflows",
+    "cloudshell": "cloud_shell",
+    "cloudbilling": "cloud_billing",
 }
 
 
@@ -782,7 +798,11 @@ def _run_other_module(session, user_args, module_name):
     except ImportError as exc:
         print(f"[!] Skipping {service_name}: missing optional dependency ({exc})")
         return None
-    result = module.run_module(user_args, session)
+    UtilityTools.set_current_module(service_name)
+    try:
+        result = module.run_module(user_args, session)
+    finally:
+        UtilityTools.set_current_module(None)
     if progress_enabled:
         elapsed = perf_counter() - start
         print(f"[*] Completed {service_name} in {elapsed:.1f}s")

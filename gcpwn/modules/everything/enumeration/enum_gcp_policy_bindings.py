@@ -4,6 +4,7 @@ import argparse
 import importlib
 import traceback
 
+from gcpwn.core.console import UtilityTools
 from gcpwn.core.utils.resume import RunLedger, resolve_run_token
 from gcpwn.modules.everything.utilities.helpers import IAMPolicyBindingsResource
 
@@ -34,6 +35,9 @@ SERVICE_GROUP_FLAGS = (
     ("clouddeploy", "--cloud-deploy", "Enumerate Cloud Deploy pipeline/target IAM policies"),
     ("dataform", "--dataform", "Enumerate Dataform repository/workspace IAM policies"),
     ("workstations", "--workstations", "Enumerate Workstations config/workstation IAM policies"),
+    ("dataproc", "--dataproc", "Enumerate Dataproc cluster IAM policies"),
+    ("gkehub", "--gke-hub", "Enumerate GKE Hub membership IAM policies"),
+    ("securesourcemanager", "--secure-source-manager", "Enumerate Secure Source Manager repository IAM policies"),
 )
 
 
@@ -162,6 +166,7 @@ def run_module(user_args, session):
     resource = IAMPolicyBindingsResource(session)
     for index, group in enumerate(to_run):
         is_last = index == len(to_run) - 1
+        UtilityTools.set_current_module(f"enum_gcp_policy_bindings/{group}")
         try:
             resource.run(
                 save_raw_policies=True,
@@ -173,6 +178,8 @@ def run_module(user_args, session):
         except Exception:
             ledger.mark(group, "failed", error=traceback.format_exc())  # re-runs on resume
             raise
+        finally:
+            UtilityTools.set_current_module(None)
     if to_run:  # only clear when work ran; empty to_run means all selected groups were already done
         ledger.clear()  # every requested group finished -> nothing to resume; drop this run's token
     return 1
