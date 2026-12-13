@@ -14,7 +14,8 @@ Token categories:
     all       -> every token
     metadata  -> function_env, cloudbuild_builds, composer_configs,
                  cloudtasks_requests, cloudrun_revision_env, clouddns_record_sets,
-                 clouddomains_contacts
+                 clouddomains_contacts, workflow_source, scheduler_http_targets,
+                 cloudrun_job_env
     content   -> buckets, function_source, secrets, firestore_data,
                  bigquery_tables, compute_serial, compute_screenshot,
                  compute_user_data, artifactregistry_files, batch_scripts,
@@ -43,6 +44,9 @@ _CATEGORY_TOKENS: dict[str, set[str]] = {
         "cloudrun_revision_env",
         "clouddns_record_sets",
         "clouddomains_contacts",
+        "workflow_source",
+        "scheduler_http_targets",
+        "cloudrun_job_env",
     },
     "content": {
         "buckets",
@@ -92,6 +96,122 @@ def _load_raw(row: dict[str, Any]) -> dict[str, Any]:
 # Per-token handlers
 # Each takes (session, project_id, budget) and returns count of downloaded items.
 # ---------------------------------------------------------------------------
+
+def _handle_workflow_source(session, project_id: str, budget: DownloadBudget) -> int:
+    rows = session.get_data("cloudworkflows_workflows", where={"project_id": project_id}) or []
+    if not rows:
+        return 0
+    n = 0
+    for row in rows:
+        if budget.exceeded():
+            break
+        raw = _load_raw(row)
+        source = str(raw.get("source_contents") or "").strip()
+        if not source:
+            continue
+        location = str(row.get("location") or "").strip() or "unknown"
+        workflow_id = str(row.get("workflow_id") or "").strip() or "workflow"
+        filename = f"{location}_{workflow_id}_source.yaml"
+        path = resolve_download_path(
+            session, service_name="cloudworkflows", project_id=project_id,
+            subdirs=["source"], filename=filename,
+        )
+        path.write_text(source, encoding="utf-8")
+        n += 1
+        print(f"[*] Wrote Cloud Workflow source: {path}")
+    return n
+
+
+def _handle_scheduler_http_targets(session, project_id: str, budget: DownloadBudget) -> int:
+    rows = session.get_data("cloudscheduler_jobs", where={"project_id": project_id}) or []
+    if not rows:
+        return 0
+    n = 0
+    for row in rows:
+        if budget.exceeded():
+            break
+        raw = _load_raw(row)
+        http_target = raw.get("http_target")
+        if not isinstance(http_target, dict) or not http_target:
+            continue
+        job_name = str(raw.get("name") or "").rsplit("/", 1)[-1] or "job"
+        snapshot = {
+            "job_name": str(raw.get("name") or ""),
+            "schedule": str(raw.get("schedule") or ""),
+            "http_target": {
+                "uri": http_target.get("uri"),
+                "http_method": http_target.get("http_method") or http_target.get("httpMethod"),
+                "headers": http_target.get("headers") or {},
+                "body": http_target.get("body"),
+                "oidc_token": http_target.get("oidc_token") or http_target.get("oidcToken"),
+                "oauth_token": http_target.get("oauth_token") or http_target.get("oauthToken"),
+            },
+        }
+        path = resolve_download_path(
+            session, service_name="cloudscheduler", project_id=project_id,
+            subdirs=["http_targets"], filename=f"{job_name}_http_target.json",
+        )
+        path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+        n += 1
+        print(f"[*] Wrote Cloud Scheduler HTTP target: {path}")
+    return n
+
+
+def _handle_cloudrun_job_env(session, project_id: str, budget: DownloadBudget) -> int:
+    rows = session.get_data("cloudrun_jobs", where={"project_id": project_id}) or []
+    if not rows:
+        return 0
+    n = 0
+    for row in rows:
+        if budget.exceeded():
+            break
+        raw = _load_raw(row)
+        job_name = str(raw.get("name") or "").rsplit("/", 1)[-1] or "job"
+        outer_tmpl = raw.get("template") or {}
+        inner_tmpl = outer_tmpl.get("template") or {} if isinstance(outer_tmpl, dict) else {}
+        containers_raw = inner_tmpl.get("containers") or [] if isinstance(inner_tmpl, dict) else []
+        containers: list[dict[str, Any]] = []
+        for idx, ctr in enumerate(containers_raw):
+            if not isinstance(ctr, dict):
+                continue
+            env_rows = ctr.get("env") or []
+            entries = []
+            for e in env_rows:
+                if not isinstance(e, dict):
+                    continue
+                entry: dict[str, Any] = {}
+                if e.get("name"):
+                    entry["name"] = e["name"]
+                if "value" in e:
+                    entry["value"] = e["value"]
+                vs = e.get("value_source") or e.get("valueSource")
+                if vs not in (None, "", {}):
+                    entry["value_source"] = vs
+                if entry:
+                    entries.append(entry)
+            if entries:
+                containers.append({
+                    "name": str(ctr.get("name") or f"container-{idx}"),
+                    "image": str(ctr.get("image") or ""),
+                    "env": entries,
+                })
+        if not containers:
+            continue
+        snapshot = {
+            "kind": "CloudRunJobEnvSnapshot",
+            "project_id": str(project_id),
+            "job_name": str(raw.get("name") or ""),
+            "containers": containers,
+        }
+        path = resolve_download_path(
+            session, service_name="cloudrun", project_id=project_id,
+            subdirs=["job_env"], filename=f"{job_name}_env.json",
+        )
+        path.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+        n += 1
+        print(f"[*] Wrote Cloud Run job env: {path}")
+    return n
+
 
 def _handle_clouddomains_contacts(session, project_id: str, budget: DownloadBudget) -> int:
     from gcpwn.modules.gcp.clouddomains.utilities.helpers import DomainsRegistrationsResource
@@ -199,7 +319,7 @@ def _handle_cloudrun_revision_env(session, project_id: str, budget: DownloadBudg
                 if not rev_name:
                     continue
                 full_rev = rev_resource.get(resource_id=rev_name) or rev
-                path = rev_resource.download_env_yaml(revision_row=full_rev, project_id=project_id)
+                path = rev_resource.download_env_json(revision_row=full_rev, project_id=project_id)
                 if path:
                     n += 1
                     print(f"[*] Wrote Cloud Run revision env: {path}")
@@ -220,7 +340,7 @@ def _handle_cloudrun_revision_env(session, project_id: str, budget: DownloadBudg
             for rev in list(revisions):
                 if budget.exceeded():
                     break
-                path = wp_rev_resource.download_env_yaml(revision_row=rev, project_id=project_id)
+                path = wp_rev_resource.download_env_json(revision_row=rev, project_id=project_id)
                 if path:
                     n += 1
                     print(f"[*] Wrote Cloud Run worker pool revision env: {path}")
@@ -531,6 +651,9 @@ def _handle_firestore_data(session, project_id: str, budget: DownloadBudget) -> 
 # ---------------------------------------------------------------------------
 
 _HANDLERS = {
+    "workflow_source": _handle_workflow_source,
+    "scheduler_http_targets": _handle_scheduler_http_targets,
+    "cloudrun_job_env": _handle_cloudrun_job_env,
     "clouddomains_contacts": _handle_clouddomains_contacts,
     "datastream_connection_profiles": _handle_datastream_connection_profiles,
     "apikeys_content": _handle_apikeys,
@@ -554,6 +677,9 @@ _HANDLERS = {
 
 # Tables each token reads from (used to auto-discover projects)
 _TOKEN_TABLES = {
+    "workflow_source": ("cloudworkflows_workflows",),
+    "scheduler_http_targets": ("cloudscheduler_jobs",),
+    "cloudrun_job_env": ("cloudrun_jobs",),
     "clouddomains_contacts": ("clouddomains_registrations",),
     "datastream_connection_profiles": ("datastream_connection_profiles",),
     "apikeys_content": ("apikeys_keys",),

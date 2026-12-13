@@ -127,7 +127,7 @@ def _download_revision_env(session, args, service_rows):
             if not revision_name:
                 continue
             revision_full = revisions_resource.get(resource_id=revision_name) or revision
-            path = revisions_resource.download_env_yaml(revision_row=revision_full, project_id=project_id)
+            path = revisions_resource.download_env_json(revision_row=revision_full, project_id=project_id)
             if path is not None:
                 paths.append(path)
 
@@ -177,7 +177,7 @@ def _download_worker_pool_revision_env(session, args, worker_pool_rows):
             if not revision_name:
                 continue
             revision_full = revisions_resource.get_revision(revision_name=revision_name) or revision
-            path = revisions_resource.download_env_yaml(revision_row=revision_full, project_id=project_id)
+            path = revisions_resource.download_env_json(revision_row=revision_full, project_id=project_id)
             if path is not None:
                 paths.append(path)
 

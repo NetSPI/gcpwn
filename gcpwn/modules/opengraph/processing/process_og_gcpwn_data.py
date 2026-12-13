@@ -702,6 +702,9 @@ def _write_split_outputs(
                 section_file_paths[0] = str(legacy_section_path)
                 if written_files:
                     written_files[-1] = str(legacy_section_path)
+                print(
+                    f"[*] Split write: single-part section renamed -> {legacy_section_path}"
+                )
         manifest_sections[section] = {
             "parts": len(section_file_paths),
             "files": section_file_paths,
@@ -747,7 +750,8 @@ def _write_split_outputs(
     else:
         manifest_dir = output_dir
     manifest_dir.mkdir(parents=True, exist_ok=True)
-    manifest_path = manifest_dir / f"{stem}_split_manifest.json"
+    manifest_stem = stem.removesuffix("_split")
+    manifest_path = manifest_dir / f"{manifest_stem}_split_manifest.json"
     with manifest_path.open("w", encoding="utf-8") as handle:
         json.dump(manifest_payload, handle, ensure_ascii=False, indent=2)
     written_files.append(str(manifest_path))

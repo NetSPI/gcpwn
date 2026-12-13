@@ -24,46 +24,6 @@ resolve_regions = region_resolver_for("cloudrun")
 resolve_regions_services = wildcard_resolver_for("cloudrun")
 
 
-def _yaml_scalar(value: Any) -> str:
-    if value is None:
-        return "null"
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)):
-        return str(value)
-    return json.dumps(str(value), ensure_ascii=False)
-
-
-def _yaml_lines(value: Any, *, indent: int = 0) -> list[str]:
-    prefix = " " * max(0, int(indent))
-    if isinstance(value, dict):
-        if not value:
-            return [prefix + "{}"]
-        lines: list[str] = []
-        for key, item in value.items():
-            key_text = json.dumps(str(key), ensure_ascii=False)
-            if isinstance(item, (dict, list)):
-                lines.append(f"{prefix}{key_text}:")
-                lines.extend(_yaml_lines(item, indent=indent + 2))
-            else:
-                lines.append(f"{prefix}{key_text}: {_yaml_scalar(item)}")
-        return lines
-    if isinstance(value, list):
-        if not value:
-            return [prefix + "[]"]
-        lines = []
-        for item in value:
-            if isinstance(item, (dict, list)):
-                lines.append(prefix + "-")
-                lines.extend(_yaml_lines(item, indent=indent + 2))
-            else:
-                lines.append(f"{prefix}- {_yaml_scalar(item)}")
-        return lines
-    return [prefix + _yaml_scalar(value)]
-
-
-def _to_yaml_text(payload: Any) -> str:
-    return "\n".join(_yaml_lines(payload)) + "\n"
 
 
 def _extract_revision_env_snapshot(revision_row: dict[str, Any], *, project_id: str) -> dict[str, Any]:
@@ -209,7 +169,7 @@ class CloudRunRevisionsResource(_CloudRunResource):
     def _revision_env_download_budget(self) -> DownloadBudget:
         return lazy_download_budget(self, "cloud run revision env")
 
-    def download_env_yaml(self, *, revision_row: dict[str, Any], project_id: str) -> Path | None:
+    def download_env_json(self, *, revision_row: dict[str, Any], project_id: str) -> Path | None:
         if self._revision_env_download_budget().exceeded():
             return None
         if not isinstance(revision_row, dict) or not revision_row:
@@ -221,7 +181,7 @@ class CloudRunRevisionsResource(_CloudRunResource):
         if not list(snapshot.get("containers") or []):
             return None
         filename = compact_filename_component(
-            f"{snapshot.get('location')}_{snapshot.get('service_id')}_{snapshot.get('revision_id')}_env.yaml"
+            f"{snapshot.get('location')}_{snapshot.get('service_id')}_{snapshot.get('revision_id')}_env.json"
         )
         destination = self.session.get_download_save_path(
             service_name="cloudrun",
@@ -229,7 +189,7 @@ class CloudRunRevisionsResource(_CloudRunResource):
             subdirs=["revisions"],
             filename=filename,
         )
-        destination.write_text(_to_yaml_text(snapshot), encoding="utf-8")
+        destination.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
         return destination
 
 
@@ -490,7 +450,7 @@ class CloudRunWorkerPoolRevisionsResource(_CloudRunResource):
         except Exception:
             return None
 
-    def download_env_yaml(self, *, revision_row: dict[str, Any], project_id: str) -> Path | None:
+    def download_env_json(self, *, revision_row: dict[str, Any], project_id: str) -> Path | None:
         if self._revision_env_download_budget().exceeded():
             return None
         if not isinstance(revision_row, dict) or not revision_row:
@@ -502,7 +462,7 @@ class CloudRunWorkerPoolRevisionsResource(_CloudRunResource):
         if not list(snapshot.get("containers") or []):
             return None
         filename = compact_filename_component(
-            f"{snapshot.get('location')}_{snapshot.get('worker_pool_id')}_{snapshot.get('revision_id')}_env.yaml"
+            f"{snapshot.get('location')}_{snapshot.get('worker_pool_id')}_{snapshot.get('revision_id')}_env.json"
         )
         destination = self.session.get_download_save_path(
             service_name="cloudrun",
@@ -510,5 +470,5 @@ class CloudRunWorkerPoolRevisionsResource(_CloudRunResource):
             subdirs=["worker_pool_revisions"],
             filename=filename,
         )
-        destination.write_text(_to_yaml_text(snapshot), encoding="utf-8")
+        destination.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
         return destination
