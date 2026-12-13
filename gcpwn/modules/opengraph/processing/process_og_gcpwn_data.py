@@ -1178,6 +1178,15 @@ def _parse_args(user_args):
     )
 
     # Step selection
+    parser.add_argument(
+        "--default",
+        dest="default_steps",
+        action="store_true",
+        help=(
+            "Run all graph steps with the default edge categories (priv_escalation + secret-read). "
+            "Equivalent to omitting all step flags, provided as an explicit opt-in for clarity."
+        ),
+    )
     parser.add_argument("--groups", action="store_true", help="Run users/groups mapping step")
     parser.add_argument("--iam-bindings", action="store_true", help="Run IAM bindings graph step")
     parser.add_argument("--inferred-permissions", action="store_true", help="Run inferred credential-permissions graph step")

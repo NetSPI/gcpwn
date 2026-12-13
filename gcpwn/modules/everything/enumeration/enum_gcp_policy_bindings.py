@@ -29,7 +29,7 @@ SERVICE_GROUP_FLAGS = (
     ("pubsub", "--pubsub", "Enumerate Pub/Sub topic/subscription/snapshot/schema IAM policies"),
     ("servicedirectory", "--service-directory", "Enumerate Service Directory namespace/service IAM policies"),
     ("apigateway", "--api-gateway", "Enumerate API Gateway gateway/api/api-config IAM policies"),
-    ("spanner", "--spanner", "Enumerate Cloud Spanner instance/database IAM policies"),
+    ("spanner", "--spanner", "Enumerate Cloud Spanner instance/database/backup IAM policies"),
     ("bigtable", "--bigtable", "Enumerate Cloud Bigtable instance/table IAM policies"),
     ("eventarc", "--eventarc", "Enumerate Eventarc trigger IAM policies"),
     ("clouddeploy", "--cloud-deploy", "Enumerate Cloud Deploy pipeline/target IAM policies"),
@@ -56,6 +56,12 @@ def _parse_args(user_args):
     )
     for group_key, flag, help_text in SERVICE_GROUP_FLAGS:
         parser.add_argument(flag, dest=group_key, action="store_true", help=help_text)
+    parser.add_argument(
+        "--all",
+        dest="all_services",
+        action="store_true",
+        help="Enumerate IAM policies for all supported services (equivalent to omitting all service flags).",
+    )
     scope_group = parser.add_mutually_exclusive_group(required=False)
     scope_group.add_argument(
         "--scope-hierarchy",
@@ -105,6 +111,8 @@ def _scope_from_args(args) -> dict | None:
 
 
 def _selected_service_groups(args) -> set[str] | None:
+    if getattr(args, "all_services", False):
+        return None
     selected = {group for group, _flag, _help in SERVICE_GROUP_FLAGS if bool(getattr(args, group, False))}
     return selected or None
 
