@@ -21,6 +21,11 @@ import urllib.parse
 from collections import defaultdict
 from typing import Any, Callable, Iterable
 
+try:
+    from googleapiclient.errors import HttpError as _HttpError
+except ImportError:
+    _HttpError = None  # type: ignore[assignment,misc]
+
 import pandas as pd
 
 from google.api_core.exceptions import Forbidden, GoogleAPICallError, NotFound, PermissionDenied
@@ -838,12 +843,16 @@ class IAMPolicyBindingsResource:
       * cached discovery clients (``_discovery_get_iam_policy``) for AR/KMS/pubsub/
         servicedirectory/cloudtasks.
 
-    THREADING: instances are constructed and ``run()`` is invoked on the same
-    thread that owns the DataController (it calls session.get_data/insert_*).
-    enum_all's pipeline runs one IAMPolicyBindingsResource PER hierarchy node but
-    still on the orchestrator thread (the worker pool only schedules, the run does
-    DB I/O on the main thread). Do not call run() from inside a ThreadPoolExecutor
-    worker -- it will raise sqlite3.ProgrammingError.
+    THREADING: ``run()`` is submitted as a worker task by enum_all's
+    ThreadPoolExecutor (one task per hierarchy node, running concurrently with
+    other nodes and with per-service tasks).  DataController is safe for this:
+    it opens its connection with ``check_same_thread=False`` and serializes
+    every public method through a process-wide ``@_synchronized`` RLock, so
+    concurrent worker-thread calls to ``session.get_data``/``insert_data``/
+    ``insert_actions`` block on the lock instead of raising
+    ``sqlite3.ProgrammingError``.  The write lock makes worker-thread saves
+    *correct*; it does not make them *fast* -- prefer returning results from
+    workers and saving on the caller when possible.
     """
 
     @staticmethod
@@ -1490,6 +1499,21 @@ class IAMPolicyBindingsResource:
         self._discovery_clients[cache_key] = client
         return client
 
+    @staticmethod
+    def _discovery_http_status(exc: Exception) -> int | None:
+        """Extract the HTTP status code from a googleapiclient HttpError, or None."""
+        if _HttpError is not None and isinstance(exc, _HttpError):
+            try:
+                return int(exc.resp.status)
+            except Exception:
+                pass
+        # Fall back to string scanning for environments where the import failed.
+        text = str(exc)
+        for code in (401, 403, 404):
+            if f"{code}" in text[:60]:
+                return code
+        return None
+
     def _discovery_get_iam_policy(
         self,
         resource_service,
@@ -1508,25 +1532,34 @@ class IAMPolicyBindingsResource:
         """
         if resource_service is None or not resource_name:
             return None
+
+        def _handle_exc(exc: Exception):
+            text = str(exc)
+            if is_api_disabled_error(text):
+                UtilityTools.print_403_api_disabled(service_label, project_id)
+                return "Not Enabled"
+            status = self._discovery_http_status(exc)
+            if status == 403:
+                UtilityTools.print_403_api_denied(api_name, resource_name=resource_name, project_id=project_id)
+                return None
+            if status == 404:
+                UtilityTools.print_404_resource(resource_name)
+                return 404
+            if status == 401:
+                UtilityTools.print_401(resource_name, api_name)
+                return None
+            UtilityTools.print_500(resource_name, api_name, exc)
+            return None
+
         try:
             return resource_service.getIamPolicy(resource=resource_name).execute()
         except TypeError:
             try:
                 return resource_service.getIamPolicy(resource=resource_name, body={}).execute()
             except Exception as exc:
-                text = str(exc)
-                if is_api_disabled_error(text):
-                    UtilityTools.print_403_api_disabled(service_label, project_id)
-                    return "Not Enabled"
-                UtilityTools.print_500(resource_name, api_name, exc)
-                return None
+                return _handle_exc(exc)
         except Exception as exc:
-            text = str(exc)
-            if is_api_disabled_error(text):
-                UtilityTools.print_403_api_disabled(service_label, project_id)
-                return "Not Enabled"
-            UtilityTools.print_500(resource_name, api_name, exc)
-            return None
+            return _handle_exc(exc)
 
     def _discovery_set_iam_policy(
         self,
@@ -1691,6 +1724,9 @@ class IAMPolicyBindingsResource:
         if payload is None:
             return
         payload = self._reorganize_allow_policy(payload)
+        # Org/folder resources have no project_id; use "N/A" sentinel so the
+        # required primary key is populated and the row is not silently dropped.
+        effective_pid = project_id if (project_id and project_id != "N/A") else "N/A"
         save_to_table(
             self.session,
             "iam_allow_policies",
@@ -1699,7 +1735,7 @@ class IAMPolicyBindingsResource:
                 "resource_name": resource_name,
                 "policy": json.dumps(payload, ensure_ascii=False, sort_keys=True),
             },
-            defaults={"project_id": project_id},
+            defaults={"project_id": effective_pid},
         )
 
     @staticmethod
@@ -1893,9 +1929,11 @@ class IAMPolicyBindingsResource:
         materializes member_permissions_summary at the end. Pipelined per-node runs
         pass sync_users=False and the orchestrator does that ONCE after all nodes land.
 
-        THREADING/INVARIANT: this does session.get_data + insert_actions + DB writes,
-        so it must run on the DataController-owning (main) thread, never inside a
-        ThreadPoolExecutor worker.
+        THREADING/INVARIANT: this does session.get_data + insert_actions + DB
+        writes.  DataController serializes all such calls through a process-wide
+        RLock (``check_same_thread=False``), so calling from a ThreadPoolExecutor
+        worker is safe.  enum_all submits one ``_run_bindings`` task per hierarchy
+        node and relies on this.
         """
         selected_services = {str(service).strip().lower() for service in (services or set()) if str(service).strip()}
 
@@ -1959,9 +1997,9 @@ class IAMPolicyBindingsResource:
             return self.session.get_data(table, columns=columns, conditions=conditions) or []
 
         resources = {
-            "orgs": _load("resource_manager", "abstract_tree_hierarchy", columns=["name", "project_id"], conditions='type="org"', hierarchy_level="org"),
-            "folders": _load("resource_manager", "abstract_tree_hierarchy", columns=["name", "project_id"], conditions='type="folder"', hierarchy_level="folder"),
-            "projects": _load("resource_manager", "abstract_tree_hierarchy", columns=["name", "project_id"], conditions='type="project"', hierarchy_level="project"),
+            "orgs": _load("resource_manager_org", "abstract_tree_hierarchy", columns=["name", "project_id"], conditions='type="org"', hierarchy_level="org"),
+            "folders": _load("resource_manager_folder", "abstract_tree_hierarchy", columns=["name", "project_id"], conditions='type="folder"', hierarchy_level="folder"),
+            "projects": _load("resource_manager_project", "abstract_tree_hierarchy", columns=["name", "project_id"], conditions='type="project"', hierarchy_level="project"),
             "buckets": _load("storage", "cloudstorage_buckets", columns=["name", "project_id"]),
             "bigquery_datasets": _load("bigquery", "bigquery_datasets", columns=["full_dataset_id", "dataset_id", "project_id"]),
             "functions": _load("functions", "cloudfunctions_functions", columns=["name", "project_id", "environment"]),
@@ -2217,18 +2255,18 @@ class IAMPolicyBindingsResource:
         iam_actions = _enumerate_scope_specs(
             specs=[
                 {
-                    **_sdk_spec("resource_manager", "org", "orgs", "organization IAM policies", "orgs", "resourcemanager.organizations.getIamPolicy", "Resource Manager", "organizations", "org"),
+                    **_sdk_spec("resource_manager_org", "org", "orgs", "organization IAM policies", "orgs", "resourcemanager.organizations.getIamPolicy", "Resource Manager", "organizations", "org"),
                     # MUST be the canonical scope_key from action_schema.ACTION_SCOPE_SPECS --
                     # db._merge does record.get("organization_permissions"), so "org_permissions"
                     # silently drops org-scope getIamPolicy evidence into no column.
                     "scope_key": "organization_permissions",
                 },
                 {
-                    **_sdk_spec("resource_manager", "folder", "folders", "folder IAM policies", "folders", "resourcemanager.folders.getIamPolicy", "Resource Manager", "folders", "folder"),
+                    **_sdk_spec("resource_manager_folder", "folder", "folders", "folder IAM policies", "folders", "resourcemanager.folders.getIamPolicy", "Resource Manager", "folders", "folder"),
                     "scope_key": "folder_permissions",
                 },
                 {
-                    **_sdk_spec("resource_manager", "project", "projects", "project IAM policies", "projects", "resourcemanager.projects.getIamPolicy", "Resource Manager", "projects", "project"),
+                    **_sdk_spec("resource_manager_project", "project", "projects", "project IAM policies", "projects", "resourcemanager.projects.getIamPolicy", "Resource Manager", "projects", "project"),
                     "scope_key": "project_permissions",
                 },
             ]

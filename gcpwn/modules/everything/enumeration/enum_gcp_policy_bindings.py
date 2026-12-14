@@ -15,7 +15,9 @@ _LEDGER_TABLE = "policy_bindings_ledger"
 # a flag and its internal group key are declared exactly once. The flag's dest is
 # the group key (e.g. --cloud-run -> dest "cloudrun"), so args need no translation.
 SERVICE_GROUP_FLAGS = (
-    ("resource_manager", "--resource-manager", "Enumerate org/folder/project IAM policies"),
+    ("resource_manager_org", "--org", "Enumerate organization IAM policies"),
+    ("resource_manager_folder", "--folder", "Enumerate folder IAM policies"),
+    ("resource_manager_project", "--project", "Enumerate project IAM policies"),
     ("storage", "--storage", "Enumerate Cloud Storage bucket IAM policies"),
     ("bigquery", "--bigquery", "Enumerate BigQuery dataset IAM policies"),
     ("functions", "--functions", "Enumerate Cloud Functions IAM policies"),
@@ -53,6 +55,12 @@ def _parse_args(user_args):
         dest="no_ensure_tree",
         action="store_true",
         help="Never run enum_resources here; use only the already-cached hierarchy (set by enum_all --no-enum-resources).",
+    )
+    parser.add_argument(
+        "--resource-manager",
+        dest="resource_manager",
+        action="store_true",
+        help="Enumerate all org/folder/project IAM policies (shorthand for --org --folder --project).",
     )
     for group_key, flag, help_text in SERVICE_GROUP_FLAGS:
         parser.add_argument(flag, dest=group_key, action="store_true", help=help_text)
@@ -110,10 +118,15 @@ def _scope_from_args(args) -> dict | None:
     return None
 
 
+_RM_KEYS = frozenset({"resource_manager_org", "resource_manager_folder", "resource_manager_project"})
+
+
 def _selected_service_groups(args) -> set[str] | None:
     if getattr(args, "all_services", False):
         return None
     selected = {group for group, _flag, _help in SERVICE_GROUP_FLAGS if bool(getattr(args, group, False))}
+    if getattr(args, "resource_manager", False):
+        selected |= _RM_KEYS
     return selected or None
 
 
@@ -127,7 +140,7 @@ def run_module(user_args, session):
     # A scoped run is driven by the parallel orchestrator, which has already run
     # Resource Manager; don't re-run discovery on top of it.
     should_ensure_tree = scope is None and not getattr(args, "no_ensure_tree", False) and (
-        bool(args.ensure_tree) or selected_groups is None or "resource_manager" in selected_groups
+        bool(args.ensure_tree) or selected_groups is None or bool(selected_groups & _RM_KEYS)
     )
     if should_ensure_tree:
         tree = session.get_data("abstract_tree_hierarchy", columns=["name"], conditions='type IN ("org","folder","project")') or []

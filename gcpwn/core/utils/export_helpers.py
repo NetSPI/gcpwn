@@ -373,40 +373,112 @@ def _prepare_export_file(path: str, suffix: str) -> Path:
 
 
 def export_sqlite_dbs_to_csv_blob(*, db_paths: list[str], out_csv_path: str, table_name: str | None = None) -> dict[str, Any]:
-    bundle = collect_sqlite_export_bundle(db_paths=db_paths, table_name=table_name)
+    from gcpwn.core.db import DataController
+
     out_file = _prepare_export_file(out_csv_path, ".csv")
+
+    # Pass 1: scope context from abstract_tree_hierarchy only (small table)
+    tree_tables: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    for ref, rows in DataController.iter_sqlite_tables_from_paths(db_paths):
+        if ref.get("table_name") == "abstract_tree_hierarchy":
+            tree_tables.append((ref, rows))
+    scope_context = _build_scope_context(tree_tables)
+    del tree_tables
+
+    # Pass 2: stream records directly to CSV — never accumulates the full set in memory
+    row_count = 0
+    db_names: set[str] = set()
+    table_count = 0
 
     with out_file.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(UNIFORM_EXPORT_COLUMNS)
-        for record in bundle["records"]:
-            writer.writerow([record.get(column) for column in UNIFORM_EXPORT_COLUMNS])
+        for ref, rows in DataController.iter_sqlite_tables_from_paths(db_paths):
+            ref_table = str(ref.get("table_name") or "")
+            if table_name and ref_table != table_name:
+                continue
+            db_name = _stringify(ref.get("db_name"))
+            db_names.add(db_name)
+            table_count += 1
+            for row in rows:
+                record = _flat_export_record(
+                    db_name=db_name,
+                    table_name=ref_table,
+                    row=row,
+                    scope_context=scope_context,
+                )
+                writer.writerow([record.get(col) for col in UNIFORM_EXPORT_COLUMNS])
+                row_count += 1
 
+    summary = {"databases": len(db_names), "tables": table_count, "rows": row_count}
     return {
         "ok": True,
         "csv_path": str(out_file),
-        **bundle["summary"],
+        **summary,
     }
 
 
 def export_sqlite_dbs_to_json_blob(*, db_paths: list[str], out_json_path: str, table_name: str | None = None) -> dict[str, Any]:
-    bundle = collect_sqlite_export_bundle(db_paths=db_paths, table_name=table_name)
-    out_file = _prepare_export_file(out_json_path, ".json")
+    from gcpwn.core.db import DataController
 
-    payload = {
-        "columns": [column for column in UNIFORM_EXPORT_COLUMNS if column != "remaining_json"] + ["remaining_data"],
-        "records": [
-            {key: value for key, value in record.items() if key != "remaining_json"}
-            for record in bundle["records"]
-        ],
-        "summary": bundle["summary"],
-    }
-    out_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    out_file = _prepare_export_file(out_json_path, ".json")
+    columns = [col for col in UNIFORM_EXPORT_COLUMNS if col != "remaining_json"] + ["remaining_data"]
+
+    # Pass 1: build scope context from abstract_tree_hierarchy only (small table, needed for scope resolution)
+    tree_tables: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    for ref, rows in DataController.iter_sqlite_tables_from_paths(db_paths):
+        if ref.get("table_name") == "abstract_tree_hierarchy":
+            tree_tables.append((ref, rows))
+    scope_context = _build_scope_context(tree_tables)
+    del tree_tables
+
+    # Pass 2: stream records to file one table at a time — never accumulates the full record set in memory
+    row_count = 0
+    db_names: set[str] = set()
+    table_count = 0
+
+    with out_file.open("w", encoding="utf-8") as handle:
+        handle.write('{\n')
+        handle.write(f'  "columns": {json.dumps(columns, ensure_ascii=False)},\n')
+        handle.write('  "records": [\n')
+
+        first_record = True
+        for ref, rows in DataController.iter_sqlite_tables_from_paths(db_paths):
+            ref_table = str(ref.get("table_name") or "")
+            if table_name and ref_table != table_name:
+                continue
+            db_name = _stringify(ref.get("db_name"))
+            db_names.add(db_name)
+            table_count += 1
+            for row in rows:
+                record = _flat_export_record(
+                    db_name=db_name,
+                    table_name=ref_table,
+                    row=row,
+                    scope_context=scope_context,
+                )
+                record_out = {k: v for k, v in record.items() if k != "remaining_json"}
+                if not first_record:
+                    handle.write(',\n')
+                handle.write('    ' + json.dumps(record_out, ensure_ascii=False))
+                first_record = False
+                row_count += 1
+
+        if row_count:
+            handle.write('\n')
+        handle.write('  ],\n')
+        summary = {
+            "databases": len(db_names),
+            "tables": table_count,
+            "rows": row_count,
+        }
+        handle.write(f'  "summary": {json.dumps(summary, ensure_ascii=False)}\n')
+        handle.write('}\n')
 
     return {
         "ok": True,
         "json_path": str(out_file),
-        **bundle["summary"],
+        **summary,
     }
 
 
@@ -425,38 +497,89 @@ def export_sqlite_dbs_to_excel_blob(
             "or `pip install xlsxwriter==3.2.9`."
         ) from exc
 
-    bundle = collect_sqlite_export_bundle(db_paths=db_paths, table_name=table_name)
+    from gcpwn.core.db import DataController
+
     out_file = _prepare_export_file(out_xlsx_path, ".xlsx")
 
-    workbook = xlsxwriter.Workbook(str(out_file))
-    try:
-        if single_sheet:
-            worksheet = workbook.add_worksheet("all_resources")
-            _write_xlsx_sheet(worksheet, workbook=workbook, rows=bundle["records"])
-        else:
-            used_titles: set[str] = set()
-            for ref in bundle["refs"]:
-                ref_table_name = str(ref.get("table_name") or "")
-                worksheet = workbook.add_worksheet(
-                    _sheet_title(f'{ref.get("db_name", "")}_{ref_table_name}', used_titles)
-                )
-                _write_xlsx_sheet(
-                    worksheet,
-                    workbook=workbook,
-                    rows=[
-                        record
-                        for record in bundle["records"]
-                        if record.get("_db_name") == _stringify(ref.get("db_name"))
-                        and record.get("table_name") == ref_table_name
-                    ],
-                )
-    finally:
-        workbook.close()
+    # Pass 1: scope context from abstract_tree_hierarchy only (small table)
+    tree_tables: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    for ref, rows in DataController.iter_sqlite_tables_from_paths(db_paths):
+        if ref.get("table_name") == "abstract_tree_hierarchy":
+            tree_tables.append((ref, rows))
+    scope_context = _build_scope_context(tree_tables)
+    del tree_tables
 
+    row_count = 0
+    db_names: set[str] = set()
+    table_count = 0
+
+    _widths = {
+        "table_name": 28, "service_type": 18, "resource_name": 34,
+        "resource_identifier": 54, "scope_type": 16, "scope_name": 28,
+        "scope_id": 32, "state": 16, "remaining_json": 120,
+    }
+
+    if single_sheet:
+        # constant_memory=True: xlsxwriter flushes each row immediately — dramatically lower peak memory
+        workbook = xlsxwriter.Workbook(str(out_file), {"constant_memory": True})
+        try:
+            worksheet = workbook.add_worksheet("all_resources")
+            header_fmt = workbook.add_format({"bold": True})
+            wrap_fmt = workbook.add_format({"text_wrap": True, "valign": "top"})
+            worksheet.freeze_panes(1, 0)
+            # Use large sentinel for last_row since we stream and don't know total in advance
+            worksheet.autofilter(0, 0, 1_000_000, len(UNIFORM_EXPORT_COLUMNS) - 1)
+            for col_idx, col_name in enumerate(UNIFORM_EXPORT_COLUMNS):
+                worksheet.write(0, col_idx, col_name, header_fmt)
+                worksheet.set_column(col_idx, col_idx, _widths.get(col_name, 24),
+                                     wrap_fmt if col_name == "remaining_json" else None)
+            row_idx = 1
+            for ref, rows in DataController.iter_sqlite_tables_from_paths(db_paths):
+                ref_table = str(ref.get("table_name") or "")
+                if table_name and ref_table != table_name:
+                    continue
+                db_name = _stringify(ref.get("db_name"))
+                db_names.add(db_name)
+                table_count += 1
+                for row in rows:
+                    record = _flat_export_record(
+                        db_name=db_name, table_name=ref_table, row=row, scope_context=scope_context,
+                    )
+                    for col_idx, col_name in enumerate(UNIFORM_EXPORT_COLUMNS):
+                        worksheet.write(row_idx, col_idx, record.get(col_name, ""),
+                                        wrap_fmt if col_name == "remaining_json" else None)
+                    row_idx += 1
+                    row_count += 1
+        finally:
+            workbook.close()
+    else:
+        # Multi-sheet: one sheet per table; iterate table-by-table so only one table's rows are in memory at once
+        workbook = xlsxwriter.Workbook(str(out_file))
+        try:
+            used_titles: set[str] = set()
+            for ref, rows in DataController.iter_sqlite_tables_from_paths(db_paths):
+                ref_table = str(ref.get("table_name") or "")
+                if table_name and ref_table != table_name:
+                    continue
+                db_name = _stringify(ref.get("db_name"))
+                db_names.add(db_name)
+                table_count += 1
+                sheet_rows: list[dict[str, Any]] = []
+                for row in rows:
+                    sheet_rows.append(_flat_export_record(
+                        db_name=db_name, table_name=ref_table, row=row, scope_context=scope_context,
+                    ))
+                    row_count += 1
+                worksheet = workbook.add_worksheet(_sheet_title(f"{db_name}_{ref_table}", used_titles))
+                _write_xlsx_sheet(worksheet, workbook=workbook, rows=sheet_rows)
+        finally:
+            workbook.close()
+
+    summary = {"databases": len(db_names), "tables": table_count, "rows": row_count}
     return {
         "ok": True,
         "xlsx_path": str(out_file),
-        **bundle["summary"],
+        **summary,
         "format": "xlsx",
         "single_sheet": bool(single_sheet),
         "writer": "xlsxwriter",

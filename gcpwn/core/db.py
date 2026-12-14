@@ -530,6 +530,26 @@ class DataController:
             self._run(cursor, f'ALTER TABLE "{table_name}" ADD COLUMN "{normalized}" TEXT')
             existing_columns.add(normalized)
 
+    def _drop_deprecated_service_table_columns(
+        self,
+        cursor: sqlite3.Cursor,
+        table_name: str,
+        expected_columns: Iterable[str],
+    ) -> None:
+        # Drop columns present on disk but absent from the current schema definition.
+        # workspace_id and id are framework columns, never deprecated.
+        keep = set(expected_columns) | {"workspace_id", "id"}
+        existing_rows = self._run(cursor, f'PRAGMA table_info("{table_name}")', fetch="all") or []
+        for row in existing_rows:
+            if not row or len(row) <= 1:
+                continue
+            col = str(row[1]).strip()
+            if col and col not in keep:
+                try:
+                    self._run(cursor, f'ALTER TABLE "{table_name}" DROP COLUMN "{col}"')
+                except Exception:
+                    pass
+
     def _service_primary_keys(self, table_name: str) -> list[str]:
         self._ensure_service_database()
         if table_name not in self._service_primary_key_cache:
@@ -1402,6 +1422,7 @@ class DataController:
                     primary_keys = [*table["primary_keys"], "workspace_id"]
                     self._create_service_table(cursor, table["table_name"], columns, primary_keys)
                     self._ensure_service_table_columns(cursor, table["table_name"], columns)
+                    self._drop_deprecated_service_table_columns(cursor, table["table_name"], columns)
                     self._ensure_workspace_scope_index(cursor, table["table_name"], table["primary_keys"])
                 self._ensure_service_indexes(cursor)
                 self._run(cursor, f"PRAGMA user_version = {expected_version}")

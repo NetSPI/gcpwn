@@ -155,13 +155,13 @@ def cai_records_to_tables(records: Iterable[dict]) -> dict[str, list[dict]]:
             out["abstract_tree_hierarchy"].append({
                 "name": name, "type": "organization",
                 "display_name": str(data.get("displayName") or data.get("display_name") or ""),
-                "project_id": "", "parent": "",
+                "project_id": "N/A", "parent": "",
             })
         elif asset_type == "cloudresourcemanager.googleapis.com/Folder":
             out["abstract_tree_hierarchy"].append({
                 "name": name, "type": "folder",
                 "display_name": str(data.get("displayName") or data.get("display_name") or ""),
-                "project_id": "", "parent": _ancestor_parent(record, name, num_to_id),
+                "project_id": "N/A", "parent": _ancestor_parent(record, name, num_to_id),
             })
         elif asset_type == "cloudresourcemanager.googleapis.com/Project":
             out["abstract_tree_hierarchy"].append({
@@ -174,8 +174,8 @@ def cai_records_to_tables(records: Iterable[dict]) -> dict[str, list[dict]]:
         policy = _policy_json(record)
         if policy is not None:
             resource_type = _IAM_RESOURCE_TYPE.get(asset_type, (extract_path_tail(asset_type)).lower())
-            # SA / resource policies are project-scoped; org/folder carry project_id=""
-            row_project = "" if resource_type in ("organization", "folder") else project_id
+            # SA / resource policies are project-scoped; org/folder carry project_id="N/A" sentinel
+            row_project = "N/A" if resource_type in ("organization", "folder") else project_id
             resource_name = name
             if resource_type == "service-account":
                 # gcpwn keys SA policies by the SA email path tail
