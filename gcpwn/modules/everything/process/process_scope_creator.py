@@ -35,6 +35,7 @@ class ScopeEntry:
     resource_id: str
     url_or_ip: str
     is_public: str          # "y" / "n" / "?"
+    project_id: str = ""
     dns_zone: str = ""
     dns_record_type: str = ""
     points_to_gcp_asset: str = "N/A"
@@ -140,6 +141,7 @@ def _extract_cloudrun_services(session: Any) -> list[ScopeEntry]:
             resource_id=str(row.get("name") or row.get("service_id") or ""),
             url_or_ip=url,
             is_public=is_pub,
+            project_id=str(row.get("project_id") or ""),
         ))
     return entries
 
@@ -157,6 +159,7 @@ def _extract_cloudfunctions(session: Any) -> list[ScopeEntry]:
             resource_id=str(row.get("name") or ""),
             url_or_ip=url,
             is_public="y",
+            project_id=str(row.get("project_id") or ""),
         ))
     return entries
 
@@ -183,6 +186,7 @@ def _extract_appengine(session: Any) -> list[ScopeEntry]:
             resource_id=str(row.get("name") or row.get("project_id") or ""),
             url_or_ip=hostname,
             is_public=is_pub,
+            project_id=str(row.get("project_id") or ""),
         ))
     return entries
 
@@ -199,6 +203,7 @@ def _extract_gke(session: Any) -> list[ScopeEntry]:
             resource_id=str(row.get("name") or row.get("cluster_id") or ""),
             url_or_ip=endpoint,
             is_public="n" if is_private else "y",
+            project_id=str(row.get("project_id") or ""),
         ))
     return entries
 
@@ -229,6 +234,7 @@ def _extract_cloudsql(session: Any) -> list[ScopeEntry]:
                 resource_id=str(row.get("name") or ""),
                 url_or_ip=addr,
                 is_public=is_pub,
+                project_id=str(row.get("project_id") or ""),
             ))
     return entries
 
@@ -266,6 +272,7 @@ def _extract_lb_forwarding_rules(session: Any) -> list[ScopeEntry]:
             resource_id=str(row.get("name") or ""),
             url_or_ip=ip,
             is_public=is_pub,
+            project_id=str(row.get("project_id") or ""),
         ))
     return entries
 
@@ -280,6 +287,7 @@ def _extract_alloydb(session: Any) -> list[ScopeEntry]:
                 resource_id=str(row.get("name") or row.get("instance_id") or ""),
                 url_or_ip=pub_ip,
                 is_public="y",
+                project_id=str(row.get("project_id") or ""),
             ))
         priv_ip = str(row.get("ip_address") or "").strip()
         if priv_ip:
@@ -288,6 +296,7 @@ def _extract_alloydb(session: Any) -> list[ScopeEntry]:
                 resource_id=str(row.get("name") or row.get("instance_id") or ""),
                 url_or_ip=priv_ip,
                 is_public="n",
+                project_id=str(row.get("project_id") or ""),
             ))
     return entries
 
@@ -308,6 +317,7 @@ def _extract_apigateway(session: Any) -> list[ScopeEntry]:
             resource_id=name,
             url_or_ip=host,
             is_public="y",
+            project_id=str(row.get("project_id") or ""),
         ))
     return entries
 
@@ -326,6 +336,7 @@ def _extract_datafusion(session: Any) -> list[ScopeEntry]:
                     resource_id=str(row.get("name") or row.get("instance_id") or ""),
                     url_or_ip=val,
                     is_public="y",
+                    project_id=str(row.get("project_id") or ""),
                 ))
     return entries
 
@@ -344,6 +355,7 @@ def _extract_managedkafka(session: Any) -> list[ScopeEntry]:
             resource_id=str(row.get("name") or row.get("cluster_id") or ""),
             url_or_ip=addr,
             is_public=is_pub,
+            project_id=str(row.get("project_id") or ""),
         ))
     return entries
 
@@ -362,6 +374,7 @@ def _extract_cloudshell(session: Any) -> list[ScopeEntry]:
                     resource_id=str(row.get("name") or row.get("env_id") or ""),
                     url_or_ip=val,
                     is_public="y",
+                    project_id=str(row.get("project_id") or ""),
                 ))
     return entries
 
@@ -382,6 +395,7 @@ def _extract_workstations(session: Any) -> list[ScopeEntry]:
             resource_id=name,
             url_or_ip=host,
             is_public="n",  # accessed via IAP, not directly public
+            project_id=str(row.get("project_id") or ""),
         ))
     return entries
 
@@ -399,6 +413,7 @@ def _extract_service_directory(session: Any) -> list[ScopeEntry]:
             resource_id=str(row.get("name") or row.get("endpoint_id") or ""),
             url_or_ip=addr,
             is_public=is_pub,
+            project_id=str(row.get("project_id") or ""),
         ))
     return entries
 
@@ -414,6 +429,7 @@ def _extract_vpn_tunnels(session: Any) -> list[ScopeEntry]:
             resource_id=str(row.get("name") or ""),
             url_or_ip=peer,
             is_public="y",
+            project_id=str(row.get("project_id") or ""),
         ))
     return entries
 
@@ -435,6 +451,7 @@ def _extract_router_nat_ips(session: Any) -> list[ScopeEntry]:
                     resource_id=rid,
                     url_or_ip=ip,
                     is_public="y",
+                    project_id=str(row.get("project_id") or ""),
                 ))
     return entries
 
@@ -452,6 +469,7 @@ def _extract_memorystore_redis(session: Any) -> list[ScopeEntry]:
             resource_id=str(row.get("name") or ""),
             url_or_ip=host,
             is_public=is_pub,
+            project_id=str(row.get("project_id") or ""),
         ))
     return entries
 
@@ -477,6 +495,7 @@ def _extract_compute_instances(session: Any) -> list[ScopeEntry]:
                         resource_id=name,
                         url_or_ip=nat_ip,
                         is_public="y",
+                        project_id=str(row.get("project_id") or ""),
                     ))
     return entries
 
@@ -514,12 +533,14 @@ def _extract_dns(session: Any, known_ips: set[str], known_hosts: set[str]) -> li
       - points_to_gcp_asset = y if any rrdata IP/hostname is in the GCP DB,
         or if target matches a GCP URL suffix
     """
-    # Build zone visibility map
+    # Build zone visibility map and project_id map
     zone_visibility: dict[str, str] = {}  # zone_name -> "PUBLIC" / "PRIVATE"
+    zone_project: dict[str, str] = {}     # zone_name -> project_id
     for row in _get(session, "clouddns_managed_zones"):
         zname = str(row.get("name") or "")
         viz = str(row.get("visibility") or "").upper()
         zone_visibility[zname] = viz
+        zone_project[zname] = str(row.get("project_id") or "")
 
     entries = []
     for row in _get(session, "clouddns_record_sets"):
@@ -530,6 +551,7 @@ def _extract_dns(session: Any, known_ips: set[str], known_hosts: set[str]) -> li
         dns_name = str(row.get("name") or "")
         viz = zone_visibility.get(zone, "PUBLIC")
         is_pub = "n" if viz == "PRIVATE" else "y"
+        pid = zone_project.get(zone, str(row.get("project_id") or ""))
 
         rrdatas_raw = _parse_json(row.get("rrdatas"))
         if isinstance(rrdatas_raw, list):
@@ -557,6 +579,7 @@ def _extract_dns(session: Any, known_ips: set[str], known_hosts: set[str]) -> li
                 resource_id=dns_name,
                 url_or_ip=rrdata,
                 is_public=is_pub,
+                project_id=pid,
                 dns_zone=zone,
                 dns_record_type=rtype,
                 points_to_gcp_asset=pta,
@@ -570,7 +593,7 @@ def _extract_dns(session: Any, known_ips: set[str], known_hosts: set[str]) -> li
 
 _CSV_COLUMNS = [
     "resource_type", "resource_id", "url_or_ip", "is_public",
-    "dns_zone", "dns_record_type", "points_to_gcp_asset",
+    "project_id", "dns_zone", "dns_record_type", "points_to_gcp_asset",
 ]
 
 
@@ -584,6 +607,7 @@ def _write_csv(entries: list[ScopeEntry], path: str) -> None:
                 "resource_id": e.resource_id,
                 "url_or_ip": e.url_or_ip,
                 "is_public": e.is_public,
+                "project_id": e.project_id,
                 "dns_zone": e.dns_zone,
                 "dns_record_type": e.dns_record_type,
                 "points_to_gcp_asset": e.points_to_gcp_asset,
