@@ -124,11 +124,13 @@ def _get(session, table: str, columns: str = "*") -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def _extract_cloudrun_services(session: Any) -> list[ScopeEntry]:
+    seen_urls: set[str] = set()
     entries = []
     for row in _get(session, "cloudrun_services"):
         url = str(row.get("url") or "").strip()
-        if not url:
+        if not url or url in seen_urls:
             continue
+        seen_urls.add(url)
         ingress = str(row.get("ingress") or "").strip()
         is_pub = "y" if (not ingress or ingress in (
             "INGRESS_TRAFFIC_ALL", "all", "",
@@ -143,11 +145,13 @@ def _extract_cloudrun_services(session: Any) -> list[ScopeEntry]:
 
 
 def _extract_cloudfunctions(session: Any) -> list[ScopeEntry]:
+    seen_urls: set[str] = set()
     entries = []
     for row in _get(session, "cloudfunctions_functions"):
         url = str(row.get("url") or "").strip()
-        if not url:
+        if not url or url in seen_urls:
             continue
+        seen_urls.add(url)
         entries.append(ScopeEntry(
             resource_type="cloud_function",
             resource_id=str(row.get("name") or ""),
@@ -158,19 +162,22 @@ def _extract_cloudfunctions(session: Any) -> list[ScopeEntry]:
 
 
 def _extract_appengine(session: Any) -> list[ScopeEntry]:
+    seen_hosts: set[str] = set()
     entries = []
     for row in _get(session, "appengine_apps"):
         raw = _parse_json(row.get("raw_json"))
         hostname = ""
         if isinstance(raw, dict):
-            hostname = str(raw.get("defaultHostname") or "").strip()
-        if not hostname:
-            pid = str(row.get("project_id") or "").strip()
-            if pid:
-                hostname = f"{pid}.appspot.com"
+            # raw_json keys are snake_cased by the persistence layer
+            hostname = str(raw.get("default_hostname") or raw.get("defaultHostname") or "").strip()
         if not hostname:
             continue
-        is_pub = "y" if str(row.get("serving_status") or "").upper() == "SERVING" else "n"
+        if hostname in seen_hosts:
+            continue
+        seen_hosts.add(hostname)
+        # serving_status may be on the top-level column or in raw_json
+        status = str(row.get("serving_status") or (raw.get("serving_status") if isinstance(raw, dict) else "") or "").upper()
+        is_pub = "y" if status == "SERVING" else "n"
         entries.append(ScopeEntry(
             resource_type="appengine_app",
             resource_id=str(row.get("name") or row.get("project_id") or ""),
@@ -227,13 +234,33 @@ def _extract_cloudsql(session: Any) -> list[ScopeEntry]:
 
 
 def _extract_lb_forwarding_rules(session: Any) -> list[ScopeEntry]:
+    seen_names: set[str] = set()
     entries = []
     for row in _get(session, "lb_forwarding_rules"):
+        name = str(row.get("name") or "")
+        if name in seen_names:
+            continue
+        seen_names.add(name)
+        # ip_address column may be NULL; persistence layer stores IPAddress as i_p_address in raw_json
         ip = str(row.get("ip_address") or "").strip()
+        if not ip:
+            raw = _parse_json(row.get("raw_json"))
+            if isinstance(raw, dict):
+                ip = str(raw.get("i_p_address") or raw.get("ip_address") or raw.get("IPAddress") or "").strip()
         if not ip:
             continue
         scheme = str(row.get("load_balancing_scheme") or "").upper()
-        is_pub = "y" if scheme in ("EXTERNAL", "EXTERNAL_MANAGED") else "n"
+        if not scheme:
+            raw = _parse_json(row.get("raw_json"))
+            if isinstance(raw, dict):
+                scheme = str(raw.get("load_balancing_scheme") or raw.get("loadBalancingScheme") or "").upper()
+        if scheme in ("EXTERNAL", "EXTERNAL_MANAGED"):
+            is_pub = "y"
+        elif scheme in ("INTERNAL", "INTERNAL_MANAGED", "INTERNAL_SELF_MANAGED"):
+            is_pub = "n"
+        else:
+            pub = _is_public_ip(ip)
+            is_pub = "y" if pub else ("n" if pub is False else "?")
         entries.append(ScopeEntry(
             resource_type="lb_forwarding_rule",
             resource_id=str(row.get("name") or ""),
@@ -266,14 +293,19 @@ def _extract_alloydb(session: Any) -> list[ScopeEntry]:
 
 
 def _extract_apigateway(session: Any) -> list[ScopeEntry]:
+    seen_names: set[str] = set()
     entries = []
     for row in _get(session, "apigateway_gateways"):
         host = str(row.get("default_hostname") or "").strip()
+        name = str(row.get("name") or "")
         if not host:
             continue
+        if name in seen_names:
+            continue
+        seen_names.add(name)
         entries.append(ScopeEntry(
             resource_type="apigateway_gateway",
-            resource_id=str(row.get("name") or ""),
+            resource_id=name,
             url_or_ip=host,
             is_public="y",
         ))
@@ -335,14 +367,19 @@ def _extract_cloudshell(session: Any) -> list[ScopeEntry]:
 
 
 def _extract_workstations(session: Any) -> list[ScopeEntry]:
+    seen_names: set[str] = set()
     entries = []
     for row in _get(session, "workstations_workstations"):
         host = str(row.get("host") or "").strip()
+        name = str(row.get("name") or row.get("workstation_id") or "")
         if not host:
             continue
+        if name in seen_names:
+            continue
+        seen_names.add(name)
         entries.append(ScopeEntry(
             resource_type="workstation",
-            resource_id=str(row.get("name") or row.get("workstation_id") or ""),
+            resource_id=name,
             url_or_ip=host,
             is_public="n",  # accessed via IAP, not directly public
         ))
@@ -433,7 +470,7 @@ def _extract_compute_instances(session: Any) -> list[ScopeEntry]:
             for ac in (iface.get("accessConfigs") or iface.get("access_configs") or []):
                 if not isinstance(ac, dict):
                     continue
-                nat_ip = str(ac.get("natIP") or ac.get("nat_ip") or "").strip()
+                nat_ip = str(ac.get("natIP") or ac.get("nat_ip") or ac.get("nat_i_p") or "").strip()
                 if nat_ip:
                     entries.append(ScopeEntry(
                         resource_type="compute_instance_external_ip",
